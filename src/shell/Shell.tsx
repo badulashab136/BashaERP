@@ -43,6 +43,7 @@ const SCREENS: Record<string, ScreenMeta> = {
   driverperformance: { mod: 'Sales', title: 'Driver Performance', ar: 'أداء السائقين', icon: 'fa-chart-line', prefix: 'DPF-', impact: 'Report', desc: 'Per-driver metrics derived from Dispatch records — delivered/rejected counts, rejection rate, average assigned-to-delivered time, and late count.', to: '/driver-performance' },
   driverapp: { mod: 'Sales', title: 'Driver App', ar: 'تطبيق السائق', icon: 'fa-mobile-screen', prefix: 'DAPP-', impact: 'Mobile View', desc: "A driver's own phone-friendly view of their assigned dispatches, with one-tap status updates — no separate login, just a remembered name.", to: '/driver-app' },
   driver: { mod: 'Sales', title: 'Drivers', ar: 'السائقون', icon: 'fa-id-card', prefix: 'DRV-', impact: 'Master', desc: 'Driver master used when assigning a Dispatch.', to: '/driver' },
+  dispatchmanagement: { mod: 'Dispatch', title: 'Dispatch Management', ar: 'إدارة التوزيع', icon: 'fa-truck-fast', prefix: 'DM-', impact: 'Module', desc: 'Dispatch Report, Driver Performance, Driver App and Drivers together in one tabbed screen, pulled out of Sales into its own menu.', to: '/dispatch-management' },
   customerstatement: { mod: 'Sales', title: 'Customer Statement', ar: 'كشف حساب العميل', icon: 'fa-file-lines', prefix: 'STMT-', impact: 'Report', desc: 'One customer’s Approved Sales Invoices and Credit Notes in date order, with a running balance.', to: '/customer-statement' },
   pricelist: { mod: 'Sales', title: 'Price List', ar: 'قائمة الأسعار', icon: 'fa-tags', prefix: 'PL-', impact: 'Report', desc: 'Every stock item’s Retail, Wholesale and VIP selling prices, side by side — no cost shown.', to: '/price-list' },
   costofsales: { mod: 'Sales', title: 'Cost of Sales', ar: 'تكلفة المبيعات', icon: 'fa-coins', prefix: 'COS-', impact: 'Report', desc: 'Revenue, cost of sales and gross profit per item for a date range, from Approved/Paid Sales Invoices at current weighted-average cost.', to: '/cost-of-sales' },
@@ -102,18 +103,18 @@ const GROUPS: SbGroup[] = [
         { key: 'salesinvoice', title: 'Sales Invoices', icon: 'fa-file-invoice-dollar' },
         { key: 'creditnote', title: 'Credit Notes', icon: 'fa-rotate-left' },
       ] },
-      { label: 'Dispatch & Drivers', items: [
-        { key: 'dispatch', title: 'Dispatch Report', icon: 'fa-truck-fast' },
-        { key: 'driverperformance', title: 'Driver Performance', icon: 'fa-chart-line' },
-        { key: 'driverapp', title: 'Driver App', icon: 'fa-mobile-screen' },
-        { key: 'driver', title: 'Drivers', icon: 'fa-id-card' },
-      ] },
       { label: 'Reports', items: [
         { key: 'customerstatement', title: 'Customer Statement', icon: 'fa-file-lines' },
         { key: 'pricelist', title: 'Price List', icon: 'fa-tags' },
         { key: 'costofsales', title: 'Cost of Sales', icon: 'fa-coins' },
       ] },
     ],
+  },
+  {
+    key: 'dispatch', label: 'Dispatch', icon: 'fa-truck-fast',
+    sections: [{ items: [
+      { key: 'dispatchmanagement', title: 'Dispatch Management', icon: 'fa-truck-fast' },
+    ] }],
   },
   {
     key: 'people', label: 'People', icon: 'fa-users',

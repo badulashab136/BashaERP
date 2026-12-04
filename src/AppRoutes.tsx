@@ -16,10 +16,7 @@ import SalesOrderPage from './sales/SalesOrderPage';
 import DeliveryNotePage from './sales/DeliveryNotePage';
 import SalesInvoicePage from './sales/SalesInvoicePage';
 import CreditNotePage from './sales/CreditNotePage';
-import DispatchPage from './sales/DispatchPage';
-import DriverPerformancePage from './sales/DriverPerformancePage';
-import DriverAppPage from './sales/DriverAppPage';
-import DriverMasterPage from './driver/DriverMasterPage';
+import DispatchManagementPage from './sales/DispatchManagementPage';
 import ChatPage from './chat/ChatPage';
 import CustomerStatementPage from './sales/CustomerStatementPage';
 import PriceListPage from './sales/PriceListPage';
@@ -53,10 +50,11 @@ export function AppRoutes() {
         <Route path="/delivery-note" element={<DeliveryNotePage />} />
         <Route path="/sales-invoice" element={<SalesInvoicePage />} />
         <Route path="/credit-note" element={<CreditNotePage />} />
-        <Route path="/dispatch" element={<DispatchPage />} />
-        <Route path="/driver-performance" element={<DriverPerformancePage />} />
-        <Route path="/driver-app" element={<DriverAppPage />} />
-        <Route path="/driver" element={<DriverMasterPage />} />
+        <Route path="/dispatch-management" element={<DispatchManagementPage />} />
+        <Route path="/dispatch" element={<Navigate to="/dispatch-management" replace />} />
+        <Route path="/driver-performance" element={<Navigate to="/dispatch-management" replace />} />
+        <Route path="/driver-app" element={<Navigate to="/dispatch-management" replace />} />
+        <Route path="/driver" element={<Navigate to="/dispatch-management" replace />} />
         <Route path="/customer-statement" element={<CustomerStatementPage />} />
         <Route path="/price-list" element={<PriceListPage />} />
         <Route path="/cost-of-sales" element={<CostOfSalesPage />} />

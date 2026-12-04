@@ -62,10 +62,14 @@ export function roleLabel(role: string | null | undefined): string {
 // Same pattern again for 'purchasing' — the single tabbed Purchase Orders /
 // Goods In Transit / GRN / Purchase Invoices screen — granted alongside the
 // four old per-screen keys, which PurchasingPage checks individually per tab.
-const SALES_SCREENS = ['salesorder', 'stockonhand', 'inventory', 'customerstatement', 'pricelist', 'dispatch'];
+// And again for 'dispatchmanagement' — Dispatch Report / Driver Performance /
+// Driver App / Drivers, pulled out of the Sales menu into its own top-level
+// sidebar entry — granted alongside the four old per-screen keys, which
+// DispatchManagementPage checks individually per tab.
+const SALES_SCREENS = ['salesorder', 'stockonhand', 'inventory', 'customerstatement', 'pricelist', 'dispatch', 'dispatchmanagement'];
 const SALES_MANAGER_SCREENS = [
   'customer', 'businessmasters', 'salesorder', 'deliverynote', 'salesinvoice', 'creditnote', 'stockonhand', 'inventory',
-  'customerstatement', 'pricelist', 'costofsales', 'dispatch', 'driverperformance', 'driver',
+  'customerstatement', 'pricelist', 'costofsales', 'dispatch', 'driverperformance', 'driver', 'dispatchmanagement',
 ];
 const PURCHASING_SCREENS = ['purchasing', 'purchaseorder', 'goodsintransit', 'grn', 'purchaseinvoice', 'supplier', 'stockitem', 'businessmasters'];
 const INVENTORY_SCREENS = ['stockonhand', 'stockposition', 'stockadjustment', 'stockitem', 'inventory', 'businessmasters'];
@@ -73,7 +77,7 @@ const ACCOUNTANT_SCREENS = ['accounts', 'vatreturn', 'arapaging', 'company', 'cu
 const VIEWER_SCREENS = [
   'customer', 'supplier', 'stockitem', 'businessmasters', 'stockonhand', 'stockposition', 'inventory',
   'purchasing', 'purchaseorder', 'goodsintransit', 'grn', 'purchaseinvoice',
-  'salesorder', 'deliverynote', 'salesinvoice', 'creditnote', 'dispatch', 'driverperformance',
+  'salesorder', 'deliverynote', 'salesinvoice', 'creditnote', 'dispatch', 'driverperformance', 'dispatchmanagement',
   'customerstatement', 'pricelist', 'costofsales',
 ];
 const COMMON_SCREENS = ['orgchart', 'chat']; // not business-sensitive; visible to every non-driver role

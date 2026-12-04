@@ -1,0 +1,48 @@
+.dmgt-page {
+  font-family: 'Inter', sans-serif;
+  min-height: 100%;
+  width: 100%;
+  min-width: 0;
+  background: #f9fafb;
+}
+
+.dmgt-tabbar {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+  border-bottom: 1px solid #e5e7eb;
+  background: #fff;
+  padding: 0 28px;
+  overflow-x: auto;
+}
+.dmgt-tab {
+  padding: 14px 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: #6b7280;
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s;
+  font-family: 'Inter', sans-serif;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.dmgt-tab:hover { color: #111827; }
+.dmgt-tab.active {
+  color: #3b5bdb;
+  border-bottom-color: #3b5bdb;
+}
+
+.dmgt-tab-content > * { min-height: 0; }
+
+.dmgt-empty {
+  padding: 48px 28px;
+  text-align: center;
+  color: #9ca3af;
+  font-size: 14px;
+}
