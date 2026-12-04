@@ -149,6 +149,24 @@ export function Shell() {
   const [accordion,  setAccordion]  = useState(true);
   const [filter,     setFilter]     = useState('');
 
+  // Phone-width layout: sidebar becomes an overlay drawer behind a hamburger
+  // toggle instead of the desktop fixed-width rail. Tracked via matchMedia
+  // (not just CSS) so the JS rendering itself — not only the width — changes:
+  // on a narrow screen the drawer always shows full labels, ignoring the
+  // desktop-only "mini" icon-rail toggle, since a popped-open icon-only
+  // drawer would be pointless.
+  const [isNarrow, setIsNarrow] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia('(max-width: 760px)').matches
+  );
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 760px)');
+    const onChange = () => setIsNarrow(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  const effectiveMini = mini && !isNarrow;
+
   // Nav groups filtered to what this role may see — a section with no visible
   // items is dropped, and a group left with no sections is dropped entirely.
   const visibleGroups = GROUPS
@@ -236,6 +254,7 @@ export function Shell() {
   function openScreen(key: string) {
     const s = SCREENS[key];
     if (s?.to) navigate(s.to);
+    setMobileNavOpen(false); // close the drawer after picking a screen; harmless on desktop
   }
 
   const q = filter.toLowerCase();
@@ -246,8 +265,27 @@ export function Shell() {
 
   return (
     <div className="erp-shell">
+      {/* ── Mobile top bar (phone widths only) ── */}
+      {isNarrow && (
+        <div className="sb-mobile-topbar">
+          <button className="sb-mobile-hamburger" title="Open menu" onClick={() => setMobileNavOpen(o => !o)}>
+            <i className="fas fa-bars"></i>
+          </button>
+          <div className="sb-mobile-brand">
+            <i className="fas fa-layer-group"></i>
+            <span>KSA ERP</span>
+          </div>
+        </div>
+      )}
+      {isNarrow && mobileNavOpen && (
+        <div className="sb-backdrop" onClick={() => setMobileNavOpen(false)} />
+      )}
+
       {/* ── Sidebar ── */}
-      <aside className={`sb${mini ? ' mini' : ''}`} id="sb">
+      <aside
+        className={`sb${effectiveMini ? ' mini' : ''}${isNarrow ? ' sb-drawer' : ''}${isNarrow && mobileNavOpen ? ' open' : ''}`}
+        id="sb"
+      >
         <div>
           {/* Top bar */}
           <div className="sb-top">
@@ -256,23 +294,31 @@ export function Shell() {
               <span>KSA ERP</span>
             </div>
             <div className="sb-top-actions">
-              {!mini && (
-                <button className="sb-btn" title="Collapse / Expand All" onClick={toggleAllGroups}>
-                  <i className="fas fa-compress-alt"></i>
+              {isNarrow ? (
+                <button className="sb-btn" title="Close menu" onClick={() => setMobileNavOpen(false)}>
+                  <i className="fas fa-xmark"></i>
                 </button>
+              ) : (
+                <>
+                  {!mini && (
+                    <button className="sb-btn" title="Collapse / Expand All" onClick={toggleAllGroups}>
+                      <i className="fas fa-compress-alt"></i>
+                    </button>
+                  )}
+                  <button
+                    className="sb-btn"
+                    title={mini ? 'Expand Sidebar' : 'Hide Sidebar (Narrow Rail)'}
+                    onClick={() => setMini(m => !m)}
+                  >
+                    <i className={`fas ${mini ? 'fa-angles-right' : 'fa-angles-left'}`}></i>
+                  </button>
+                </>
               )}
-              <button
-                className="sb-btn"
-                title={mini ? 'Expand Sidebar' : 'Hide Sidebar (Narrow Rail)'}
-                onClick={() => setMini(m => !m)}
-              >
-                <i className={`fas ${mini ? 'fa-angles-right' : 'fa-angles-left'}`}></i>
-              </button>
             </div>
           </div>
 
           {/* Search + accordion toggle */}
-          {!mini && (
+          {!effectiveMini && (
             <div className="sb-controls">
               <div className="sb-search-box">
                 <i className="fas fa-search"></i>
@@ -299,7 +345,7 @@ export function Shell() {
 
           {/* Groups — mini mode collapses everything to a flat icon-only rail */}
           <nav className="sb-menu">
-            {mini ? (
+            {effectiveMini ? (
               flatItems.map(item => (
                 <div
                   key={item.key}
@@ -355,7 +401,7 @@ export function Shell() {
         </div>
 
         {/* Footer: role + user + date */}
-        {!mini && (
+        {!effectiveMini && (
           <div className="sb-foot">
             {/* Sync row */}
             <div className="sb-sync-row">
@@ -381,7 +427,7 @@ export function Shell() {
             </div>
           </div>
         )}
-        {mini && (
+        {effectiveMini && (
           <div className="sb-foot sb-foot-mini" title={`${roleName} · ${session?.user.email ?? ''}`}>
             <button
               className={`sb-sync-btn${syncing ? ' spinning' : ''}`}
