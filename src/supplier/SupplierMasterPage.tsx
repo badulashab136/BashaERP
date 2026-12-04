@@ -489,6 +489,8 @@ export default function SupplierMasterPage() {
     returnToRef.current = null;
     if (returnTo === 'purchase-order') {
       navigate('/purchase-order');
+    } else if (returnTo === 'purchase-invoice') {
+      navigate('/purchase-invoice');
     } else {
       showToast(editingId ? 'Supplier updated' : 'Supplier added');
       setView('list');

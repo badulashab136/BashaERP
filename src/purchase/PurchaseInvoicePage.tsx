@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import './PurchaseInvoicePage.css';
 import Dropdown from '../components/Dropdown';
+import SearchableDropdown from '../components/SearchableDropdown';
 import { loadCompanyHeader, loadApprovalRulesCache } from '../company/CompanyProfilePage';
 import { useCompany } from '../company/CompanyContext';
 import { fetchPurchaseDocuments, upsertPurchaseDocument, deletePurchaseDocument, type PurchaseDocRow } from '../lib/purchaseDocuments';
@@ -86,6 +87,79 @@ function loadEligiblePOs(): PORef[] {
   return [];
 }
 
+/* ─── Direct Invoice mode — supplier and stock-item master lookups, shared
+   with the same localStorage the Purchase Order page reads, so a Direct
+   Invoice's supplier/item pickers are the real masters, not a copy. ─── */
+const ITEM_STORAGE = 'tallyprime_ksa_stock_items_v2';
+const SUPPLIER_STORAGE = 'ksa_erp_suppliers_v1';
+interface StockItemRef { id: string; nameEn: string; skuCode: string; baseUom: string; wholesaleRate: number; stdCost: number; vatRate: number; }
+interface SupplierRef {
+  id: string; nameEn: string; vendorGroup: string; vat: string; cr: string; address: string; priceList: string;
+  contacts: { name: string; phone: string; email: string; primary: boolean }[];
+}
+function composeAddress(s: any): string {
+  const parts = [[s.bldgNo, s.street].filter(Boolean).join(' '), s.district, s.city, s.region, s.postal].filter((p: string) => p && p.trim());
+  return parts.join(', ');
+}
+function loadSupplierRefs(): SupplierRef[] {
+  try {
+    const raw = localStorage.getItem(SUPPLIER_STORAGE);
+    if (raw) {
+      const data = JSON.parse(raw);
+      if (Array.isArray(data)) {
+        return data.map((s: any) => ({
+          id: s.id, nameEn: s.nameEn, vendorGroup: s.vendorGroup || '', vat: s.vat, cr: s.cr,
+          address: composeAddress(s), priceList: s.priceList,
+          contacts: Array.isArray(s.contacts) ? s.contacts : [],
+        }));
+      }
+    }
+  } catch {}
+  return [];
+}
+function supplierPrimaryContact(s: SupplierRef): { name: string; phone: string; email: string } {
+  const primary = s.contacts.find(c => c.primary) || s.contacts[0];
+  return { name: primary?.name || '', phone: primary?.phone || '', email: primary?.email || '' };
+}
+function loadStockItemRefs(): StockItemRef[] {
+  try {
+    const raw = localStorage.getItem(ITEM_STORAGE);
+    if (raw) {
+      const data = JSON.parse(raw);
+      if (Array.isArray(data)) {
+        return data.map((it: any) => ({
+          id: it.id, nameEn: it.nameEn, skuCode: it.skuCode, baseUom: it.baseUom,
+          wholesaleRate: it.wholesaleRate || 0, stdCost: it.stdCost || 0,
+          vatRate: typeof it.vatRate === 'number' ? it.vatRate : 0,
+        }));
+      }
+    }
+  } catch {}
+  return [];
+}
+
+/* ─── Pending draft — when adding a new supplier or stock item from a Direct
+   Invoice, save the in-progress invoice here, navigate to the real master to
+   fill in full details, and resume + auto-fill when we come back. ─── */
+interface PendingDraft {
+  invoice: PurchaseInvoice;
+  wasEditing: boolean;
+  pendingKind: 'supplier' | 'item';
+  pendingName: string;
+  pendingLineId?: string;
+}
+const DRAFT_STORAGE = 'ksa_erp_pi_pending_draft_v1';
+function savePendingDraft(d: PendingDraft) {
+  try { localStorage.setItem(DRAFT_STORAGE, JSON.stringify(d)); } catch {}
+}
+function loadPendingDraft(): PendingDraft | null {
+  try { const raw = localStorage.getItem(DRAFT_STORAGE); if (raw) return JSON.parse(raw); } catch {}
+  return null;
+}
+function clearPendingDraft() {
+  try { localStorage.removeItem(DRAFT_STORAGE); } catch {}
+}
+
 /** The up-to-3-name approver pool from Company Profile's Approvals tab. */
 function loadApproverNames(): string[] {
   return loadApprovalRulesCache().approvers;
@@ -108,6 +182,7 @@ function saveInvoices(list: PurchaseInvoice[]) {
 
 function uid() { return crypto.randomUUID(); }
 function lineUid() { return 'piln-' + Math.random().toString(36).slice(2, 9); }
+function blankLine(): PILine { return { id: lineUid(), itemId: '', description: '', code: '', unit: '', qty: 0, price: 0, discPct: 0, vatPct: 0 }; }
 
 function nextInvoiceNumber(list: PurchaseInvoice[]) {
   const nums = list.map(p => parseInt(p.invoiceNumber.replace(/[^0-9]/g, ''), 10)).filter(n => !isNaN(n));
@@ -257,11 +332,61 @@ export default function PurchaseInvoicePage() {
   const toastRef = useRef(0);
   const [searchParams, setSearchParams] = useSearchParams();
   const appliedPoParam = useRef(false);
+  const navigate = useNavigate();
+  // 'po' = bill raised against an Approved/Received PO (existing flow, unchanged).
+  // 'direct' = Direct Invoice — supplier and line items picked right here, no PO required.
+  const [mode, setMode] = useState<'po' | 'direct'>('po');
+  const [suppliers, setSuppliers] = useState<SupplierRef[]>(loadSupplierRefs);
+  const [items, setItems] = useState<StockItemRef[]>(loadStockItemRefs);
 
   useEffect(() => {
     setEligiblePOs(loadEligiblePOs());
     setApproverNames(loadApproverNames());
+    setSuppliers(loadSupplierRefs());
+    setItems(loadStockItemRefs());
   }, [view]);
+
+  // Resume a draft after creating a new Supplier / Stock Item from a Direct Invoice
+  useEffect(() => {
+    const draft = loadPendingDraft();
+    if (!draft) return;
+    clearPendingDraft();
+    const freshSuppliers = loadSupplierRefs();
+    const freshItems = loadStockItemRefs();
+    setSuppliers(freshSuppliers);
+    setItems(freshItems);
+
+    let resumed = draft.invoice;
+    if (draft.pendingKind === 'supplier') {
+      const match = freshSuppliers.find(s => s.nameEn.trim().toLowerCase() === draft.pendingName.trim().toLowerCase());
+      if (match) {
+        const c = supplierPrimaryContact(match);
+        resumed = {
+          ...resumed,
+          supplierName: match.nameEn, supplierId: match.id, supplierGroup: match.vendorGroup, supplierVat: match.vat,
+          supplierCr: match.cr, supplierAddress: match.address, supplierContact: c.name, supplierPhone: c.phone,
+          supplierEmail: c.email, paymentTerms: match.priceList || resumed.paymentTerms,
+          dueDate: dueDateFrom(resumed.invoiceDate, match.priceList || resumed.paymentTerms),
+        };
+      }
+    } else if (draft.pendingKind === 'item' && draft.pendingLineId) {
+      const match = freshItems.find(i => i.nameEn.trim().toLowerCase() === draft.pendingName.trim().toLowerCase());
+      if (match) {
+        resumed = {
+          ...resumed,
+          lines: resumed.lines.map(l => l.id === draft.pendingLineId ? {
+            ...l, itemId: match.id, description: match.nameEn, code: match.skuCode, unit: match.baseUom,
+            price: match.wholesaleRate || match.stdCost || l.price, vatPct: match.vatRate,
+          } : l),
+        };
+      }
+    }
+    setForm(resumed);
+    setEditing(draft.wasEditing);
+    setMode('direct');
+    setView('form');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Real data lives in `purchase_documents` (doc_type='purchase_invoice'),
   // scoped to the open company. The localStorage copy above is just the first paint / offline fallback.
@@ -315,12 +440,75 @@ export default function PurchaseInvoicePage() {
   function openNew() {
     setForm(blankInvoice(invoices));
     setEditing(false);
+    setMode('po');
     setView('form');
   }
   function openEdit(p: PurchaseInvoice) {
     setForm({ ...p, lines: p.lines.map(l => ({ ...l })) });
     setEditing(true);
+    // A saved invoice with no PO behind it was raised as a Direct Invoice.
+    setMode(p.poId ? 'po' : 'direct');
     setView('form');
+  }
+
+  /** Switching mode clears whatever supplier/lines came from the other mode —
+   *  a Direct Invoice's supplier/items aren't a PO's, and vice versa. */
+  function switchMode(next: 'po' | 'direct') {
+    if (next === mode) return;
+    setMode(next);
+    setForm(f => ({
+      ...f,
+      poId: '', poNumber: '',
+      supplierName: '', supplierId: null, supplierGroup: '', supplierVat: '', supplierCr: '', supplierAddress: '',
+      supplierContact: '', supplierPhone: '', supplierEmail: '', paymentTerms: '',
+      lines: next === 'direct' ? [blankLine()] : [],
+    }));
+  }
+
+  /** Direct Invoice only — picking a supplier directly (no PO behind it). */
+  function selectSupplierDirect(name: string) {
+    const match = suppliers.find(s => s.nameEn === name);
+    if (!match) {
+      setForm(f => ({ ...f, supplierName: name, supplierId: null }));
+      return;
+    }
+    const c = supplierPrimaryContact(match);
+    setForm(f => {
+      const paymentTerms = match.priceList || f.paymentTerms;
+      return {
+        ...f,
+        supplierName: match.nameEn, supplierId: match.id, supplierGroup: match.vendorGroup, supplierVat: match.vat,
+        supplierCr: match.cr, supplierAddress: match.address, supplierContact: c.name, supplierPhone: c.phone,
+        supplierEmail: c.email, paymentTerms,
+        dueDate: dueDateFrom(f.invoiceDate, paymentTerms),
+      };
+    });
+  }
+
+  /** Direct Invoice only — picking a stock item directly on a line, with the
+   *  same auto-fill + auto-append-blank-row behavior as Purchase Order. */
+  function setLineItemDirect(lineId: string, description: string) {
+    const item = items.find(i => i.nameEn === description);
+    setForm(f => {
+      const isLastRow = f.lines[f.lines.length - 1]?.id === lineId;
+      const nextLines = f.lines.map(l => l.id === lineId ? {
+        ...l,
+        itemId: item ? item.id : '',
+        description,
+        code: item ? item.skuCode : l.code,
+        unit: item ? item.baseUom : l.unit,
+        price: item ? (item.wholesaleRate || item.stdCost || l.price) : l.price,
+        vatPct: item ? item.vatRate : 0,
+      } : l);
+      if (item && isLastRow) nextLines.push(blankLine());
+      return { ...f, lines: nextLines };
+    });
+  }
+  function removeLine(lineId: string) {
+    setForm(f => {
+      const remaining = f.lines.filter(l => l.id !== lineId);
+      return { ...f, lines: remaining.length ? remaining : [blankLine()] };
+    });
   }
 
   function selectPO(poNumber: string) {
@@ -537,6 +725,15 @@ export default function PurchaseInvoicePage() {
         </div>
       )}
 
+      <div className="pi-mode-toggle">
+        <button type="button" className={`pi-mode-btn${mode === 'po' ? ' active' : ''}`} onClick={() => switchMode('po')}>
+          <i className="fa-solid fa-file-signature" /> From Purchase Order
+        </button>
+        <button type="button" className={`pi-mode-btn${mode === 'direct' ? ' active' : ''}`} onClick={() => switchMode('direct')}>
+          <i className="fa-solid fa-bolt" /> Direct Invoice (no PO)
+        </button>
+      </div>
+
       <div className="pi-split-layout">
       <div className="pi-split-left">
       {/* Supplier details */}
@@ -544,13 +741,27 @@ export default function PurchaseInvoicePage() {
         <div className="pi-card-header">
           <i className="fa-solid fa-truck" />
           <span>Supplier details</span>
-          <span className="pi-card-header-hint">Auto-fills from the selected PO</span>
+          <span className="pi-card-header-hint">{mode === 'direct' ? 'Pick or add a supplier directly' : 'Auto-fills from the selected PO'}</span>
         </div>
         <div className="pi-card-body pi-inline-rows">
           <div className="pi-inline-row">
             <label className="pi-inline-label">Supplier</label>
             <div className="pi-inline-value">
-              <input className="line-input" value={form.supplierName} disabled placeholder="— pick a PO —" />
+              {mode === 'direct' ? (
+                <SearchableDropdown
+                  options={suppliers.map(s => s.nameEn)}
+                  value={form.supplierName}
+                  onChange={selectSupplierDirect}
+                  placeholder="Search or add a supplier"
+                  emptyLabel="No matching supplier"
+                  onAddNew={v => {
+                    savePendingDraft({ invoice: form, wasEditing: editing, pendingKind: 'supplier', pendingName: v });
+                    navigate(`/supplier?quickAdd=${encodeURIComponent(v)}&returnTo=purchase-invoice`);
+                  }}
+                />
+              ) : (
+                <input className="line-input" value={form.supplierName} disabled placeholder="— pick a PO —" />
+              )}
             </div>
           </div>
           <div className="pi-inline-row">
@@ -600,17 +811,19 @@ export default function PurchaseInvoicePage() {
                 <input className="line-input" type="date" value={form.invoiceDate} onChange={e => setForm(f => ({ ...f, invoiceDate: e.target.value, dueDate: dueDateFrom(e.target.value, f.paymentTerms) }))} />
               </div>
             </div>
-            <div className="pi-inline-row">
-              <label className="pi-inline-label">Against PO *</label>
-              <div className="pi-inline-value">
-                <Dropdown
-                  options={eligiblePOs.map(p => p.poNumber)}
-                  value={form.poNumber}
-                  onChange={selectPO}
-                  placeholder={eligiblePOs.length ? 'Select an approved PO' : 'No approved POs yet'}
-                />
+            {mode === 'po' && (
+              <div className="pi-inline-row">
+                <label className="pi-inline-label">Against PO *</label>
+                <div className="pi-inline-value">
+                  <Dropdown
+                    options={eligiblePOs.map(p => p.poNumber)}
+                    value={form.poNumber}
+                    onChange={selectPO}
+                    placeholder={eligiblePOs.length ? 'Select an approved PO' : 'No approved POs yet'}
+                  />
+                </div>
               </div>
-            </div>
+            )}
             <div className="pi-inline-row">
               <label className="pi-inline-label">Supplier invoice no.</label>
               <div className="pi-inline-value">
@@ -659,6 +872,7 @@ export default function PurchaseInvoicePage() {
                 <th style={{ width: 65 }}>VAT %</th>
                 <th style={{ width: 90, textAlign: 'right' }}>VAT Amt</th>
                 <th style={{ width: 100, textAlign: 'right' }}>Total</th>
+                {mode === 'direct' && <th style={{ width: 32 }}></th>}
               </tr>
             </thead>
             <tbody>
@@ -666,7 +880,24 @@ export default function PurchaseInvoicePage() {
                 <tr key={l.id}>
                   <td className="pi-cell-muted">{idx + 1}</td>
                   <td className="pi-cell-muted">{l.code || '—'}</td>
-                  <td className="pi-cell-muted">{l.description}</td>
+                  <td>
+                    {mode === 'direct' ? (
+                      <SearchableDropdown
+                        options={items.map(i => i.nameEn)}
+                        value={l.description}
+                        onChange={v => setLineItemDirect(l.id, v)}
+                        placeholder={items.length ? 'Search or add item' : 'No stock items set up yet'}
+                        allowFreeText={false}
+                        emptyLabel="No matching stock item"
+                        onAddNew={v => {
+                          savePendingDraft({ invoice: form, wasEditing: editing, pendingKind: 'item', pendingName: v, pendingLineId: l.id });
+                          navigate(`/stockitem?quickAdd=${encodeURIComponent(v)}&returnTo=purchase-invoice`);
+                        }}
+                      />
+                    ) : (
+                      <span className="pi-cell-muted">{l.description}</span>
+                    )}
+                  </td>
                   <td className="pi-cell-muted">{l.unit || '—'}</td>
                   <td><input className="pi-mini-input" type="number" min="0" value={l.qty === 0 ? '' : l.qty} onChange={e => setLineField(l.id, 'qty', e.target.value === '' ? 0 : parseFloat(e.target.value) || 0)} /></td>
                   <td><input className="pi-mini-input" type="number" min="0" step="0.01" value={l.price === 0 ? '' : l.price} onChange={e => setLineField(l.id, 'price', e.target.value === '' ? 0 : parseFloat(e.target.value) || 0)} /></td>
@@ -675,10 +906,13 @@ export default function PurchaseInvoicePage() {
                   <td><input className="pi-mini-input" type="number" min="0" max="100" step="0.5" value={!l.itemId ? '' : l.vatPct} onChange={e => setLineField(l.id, 'vatPct', e.target.value === '' ? 0 : parseFloat(e.target.value) || 0)} /></td>
                   <td className="pi-cell-muted" style={{ textAlign: 'right' }}>{money(lineVatAmt(l))}</td>
                   <td className="pi-cell-strong" style={{ textAlign: 'right' }}>{money(lineTotal(l))}</td>
+                  {mode === 'direct' && (
+                    <td><button type="button" className="pi-action-btn danger" onClick={() => removeLine(l.id)} title="Remove"><i className="fa-solid fa-xmark" /></button></td>
+                  )}
                 </tr>
               ))}
               {form.lines.length === 0 && (
-                <tr><td colSpan={11} className="pi-empty-row">Pick a PO above to bring in its items</td></tr>
+                <tr><td colSpan={mode === 'direct' ? 12 : 11} className="pi-empty-row">{mode === 'direct' ? 'Add a line item above' : 'Pick a PO above to bring in its items'}</td></tr>
               )}
             </tbody>
           </table>

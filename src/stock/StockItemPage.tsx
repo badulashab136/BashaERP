@@ -597,6 +597,10 @@ export default function StockItemPage() {
       navigate('/sales-invoice');
       return;
     }
+    if (returnToRef.current === 'purchase-invoice') {
+      navigate('/purchase-invoice');
+      return;
+    }
     toast(isEditing ? `✓ ${form.nameEn} updated` : `✓ ${form.nameEn} saved`);
     setIsEditing(false);
     setForm({ ...BLANK_ITEM });
