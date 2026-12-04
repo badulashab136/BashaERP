@@ -80,7 +80,7 @@ const VIEWER_SCREENS = [
   'salesorder', 'deliverynote', 'salesinvoice', 'creditnote', 'dispatch', 'driverperformance', 'dispatchmanagement',
   'customerstatement', 'pricelist', 'costofsales',
 ];
-const COMMON_SCREENS = ['orgchart', 'chat']; // not business-sensitive; visible to every non-driver role
+const COMMON_SCREENS = ['dashboard', 'orgchart', 'chat']; // not business-sensitive; visible to every non-driver role
 
 const SCREEN_ACCESS: Record<Role, string[] | 'all'> = {
   admin: 'all',

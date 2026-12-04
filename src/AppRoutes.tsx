@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { Shell } from './shell/Shell';
+import DashboardPage from './dashboard/DashboardPage';
 import CompanyProfilePage from './company/CompanyProfilePage';
 import TeamPage from './company/TeamPage';
 import BusinessMastersPage from './masters/BusinessMastersPage';
@@ -25,6 +26,7 @@ export function AppRoutes() {
   return (
     <Routes>
       <Route element={<Shell />}>
+        <Route path="/dashboard"     element={<DashboardPage />} />
         <Route path="/company"       element={<CompanyProfilePage />} />
         <Route path="/team"          element={<TeamPage />} />
         <Route path="/masters"       element={<BusinessMastersPage />} />
@@ -60,7 +62,7 @@ export function AppRoutes() {
         <Route path="/cost-of-sales" element={<CostOfSalesPage />} />
         <Route path="/chat" element={<ChatPage />} />
         <Route path="/orgchart"      element={<OrgChartPage />} />
-        <Route path="*"              element={<Navigate to="/company" replace />} />
+        <Route path="*"              element={<Navigate to="/dashboard" replace />} />
       </Route>
     </Routes>
   );

@@ -18,6 +18,7 @@ interface ScreenMeta {
 }
 
 const SCREENS: Record<string, ScreenMeta> = {
+  dashboard: { mod: 'Dashboard', title: 'Dashboard', ar: 'لوحة التحكم', icon: 'fa-gauge-high', prefix: 'DASH-', impact: 'Overview', desc: 'Landing summary — pending approvals, low stock, dispatches in progress and goods in transit, filtered to what your role can see.', to: '/dashboard' },
   company:   { mod: 'Masters', title: 'Company Profile',    ar: 'بيانات المنشأة',  icon: 'fa-building',      prefix: 'CMP-', impact: 'Master Setup', desc: 'Configure legal entity name (EN/AR), 15-digit VAT, CR, branches, bank IBANs, numbering series, and A4 letterhead.', to: '/company' },
   customer:  { mod: 'Masters', title: 'Customers',          ar: 'العملاء',          icon: 'fa-users',         prefix: 'CUS-', impact: 'Master Setup', desc: 'Manage customer profiles, ZATCA fields, credit control, insurance, delivery addresses, and documents.',           to: '/customer' },
   supplier:  { mod: 'Masters', title: 'Suppliers',           ar: 'الموردون',         icon: 'fa-industry',      prefix: 'SUP-', impact: 'Master Setup', desc: 'Manage supplier profiles, VAT/CR, payment terms, bank IBANs, procurement controls, and vendor group lookups.', to: '/supplier' },
@@ -66,32 +67,13 @@ interface SbGroup {
   sections: SbSection[];
 }
 
+// Order requested: Dashboard, Sales, Purchasing, Inventory, Dispatch,
+// Accounting, People, Admin, Masters.
 const GROUPS: SbGroup[] = [
   {
-    key: 'masters', label: 'Masters', icon: 'fa-database',
+    key: 'dashboard', label: 'Dashboard', icon: 'fa-gauge-high',
     sections: [{ items: [
-      { key: 'company',   title: 'Company Profile',   icon: 'fa-building'       },
-      { key: 'businessmasters', title: 'Business Masters', icon: 'fa-address-book' },
-      { key: 'accounts',     title: 'Chart of Accounts',  icon: 'fa-book'           },
-    ] }],
-  },
-  {
-    key: 'accounting', label: 'Accounting', icon: 'fa-percent',
-    sections: [{ items: [
-      { key: 'vatreturn', title: 'VAT Return', icon: 'fa-percent' },
-      { key: 'arapaging', title: 'AR/AP Aging', icon: 'fa-hourglass-half' },
-    ] }],
-  },
-  {
-    key: 'purchasing', label: 'Purchasing', icon: 'fa-cart-shopping',
-    sections: [{ items: [
-      { key: 'purchasing', title: 'Purchasing', icon: 'fa-cart-shopping' },
-    ] }],
-  },
-  {
-    key: 'inventory', label: 'Inventory', icon: 'fa-warehouse',
-    sections: [{ items: [
-      { key: 'inventory', title: 'Inventory', icon: 'fa-warehouse' },
+      { key: 'dashboard', title: 'Dashboard', icon: 'fa-gauge-high' },
     ] }],
   },
   {
@@ -111,9 +93,28 @@ const GROUPS: SbGroup[] = [
     ],
   },
   {
+    key: 'purchasing', label: 'Purchasing', icon: 'fa-cart-shopping',
+    sections: [{ items: [
+      { key: 'purchasing', title: 'Purchasing', icon: 'fa-cart-shopping' },
+    ] }],
+  },
+  {
+    key: 'inventory', label: 'Inventory', icon: 'fa-warehouse',
+    sections: [{ items: [
+      { key: 'inventory', title: 'Inventory', icon: 'fa-warehouse' },
+    ] }],
+  },
+  {
     key: 'dispatch', label: 'Dispatch', icon: 'fa-truck-fast',
     sections: [{ items: [
       { key: 'dispatchmanagement', title: 'Dispatch Management', icon: 'fa-truck-fast' },
+    ] }],
+  },
+  {
+    key: 'accounting', label: 'Accounting', icon: 'fa-percent',
+    sections: [{ items: [
+      { key: 'vatreturn', title: 'VAT Return', icon: 'fa-percent' },
+      { key: 'arapaging', title: 'AR/AP Aging', icon: 'fa-hourglass-half' },
     ] }],
   },
   {
@@ -127,6 +128,14 @@ const GROUPS: SbGroup[] = [
     key: 'admin', label: 'Admin', icon: 'fa-user-shield',
     sections: [{ items: [
       { key: 'team', title: 'Team & Roles', icon: 'fa-user-shield' },
+    ] }],
+  },
+  {
+    key: 'masters', label: 'Masters', icon: 'fa-database',
+    sections: [{ items: [
+      { key: 'company',   title: 'Company Profile',   icon: 'fa-building'       },
+      { key: 'businessmasters', title: 'Business Masters', icon: 'fa-address-book' },
+      { key: 'accounts',     title: 'Chart of Accounts',  icon: 'fa-book'           },
     ] }],
   },
 ];
@@ -145,7 +154,7 @@ export function Shell() {
   const myRole = company?.role ?? null;
 
   const [mini,       setMini]       = useState(false);
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ masters: true });
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ dashboard: true });
   const [accordion,  setAccordion]  = useState(true);
   const [filter,     setFilter]     = useState('');
 
