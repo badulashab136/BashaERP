@@ -94,8 +94,12 @@ const ITEM_STORAGE = 'tallyprime_ksa_stock_items_v2';
 const SUPPLIER_STORAGE = 'ksa_erp_suppliers_v1';
 interface StockItemRef { id: string; nameEn: string; skuCode: string; baseUom: string; wholesaleRate: number; stdCost: number; vatRate: number; }
 interface SupplierRef {
-  id: string; nameEn: string; vendorGroup: string; vat: string; cr: string; address: string; priceList: string;
+  id: string; nameEn: string; vendorGroup: string; vat: string; cr: string; address: string; priceList: string; country: string;
   contacts: { name: string; phone: string; email: string; primary: boolean }[];
+}
+/** A supplier based outside Saudi Arabia — no KSA VAT charged on their bills. */
+function isForeignSupplierRef(s: SupplierRef | undefined): boolean {
+  return !!s && s.country.trim() !== '' && s.country.trim().toLowerCase() !== 'saudi arabia';
 }
 function composeAddress(s: any): string {
   const parts = [[s.bldgNo, s.street].filter(Boolean).join(' '), s.district, s.city, s.region, s.postal].filter((p: string) => p && p.trim());
@@ -109,7 +113,7 @@ function loadSupplierRefs(): SupplierRef[] {
       if (Array.isArray(data)) {
         return data.map((s: any) => ({
           id: s.id, nameEn: s.nameEn, vendorGroup: s.vendorGroup || '', vat: s.vat, cr: s.cr,
-          address: composeAddress(s), priceList: s.priceList,
+          address: composeAddress(s), priceList: s.priceList, country: s.country || 'Saudi Arabia',
           contacts: Array.isArray(s.contacts) ? s.contacts : [],
         }));
       }
@@ -473,6 +477,7 @@ export default function PurchaseInvoicePage() {
       return;
     }
     const c = supplierPrimaryContact(match);
+    const foreign = isForeignSupplierRef(match);
     setForm(f => {
       const paymentTerms = match.priceList || f.paymentTerms;
       return {
@@ -481,6 +486,12 @@ export default function PurchaseInvoicePage() {
         supplierCr: match.cr, supplierAddress: match.address, supplierContact: c.name, supplierPhone: c.phone,
         supplierEmail: c.email, paymentTerms,
         dueDate: dueDateFrom(f.invoiceDate, paymentTerms),
+        // A foreign supplier charges no KSA VAT — re-zero any lines already on the invoice;
+        // switching back to a local supplier restores each line's own item VAT rate.
+        lines: f.lines.map(l => ({
+          ...l,
+          vatPct: !l.itemId ? l.vatPct : foreign ? 0 : (items.find(i => i.id === l.itemId)?.vatRate ?? l.vatPct),
+        })),
       };
     });
   }
@@ -489,6 +500,8 @@ export default function PurchaseInvoicePage() {
    *  same auto-fill + auto-append-blank-row behavior as Purchase Order. */
   function setLineItemDirect(lineId: string, description: string) {
     const item = items.find(i => i.nameEn === description);
+    // A foreign supplier (no KSA VAT registration) charges no VAT — default new lines to 0% instead of the item's own rate.
+    const foreignSupplier = isForeignSupplierRef(suppliers.find(s => s.id === form.supplierId));
     setForm(f => {
       const isLastRow = f.lines[f.lines.length - 1]?.id === lineId;
       const nextLines = f.lines.map(l => l.id === lineId ? {
@@ -498,7 +511,7 @@ export default function PurchaseInvoicePage() {
         code: item ? item.skuCode : l.code,
         unit: item ? item.baseUom : l.unit,
         price: item ? (item.wholesaleRate || item.stdCost || l.price) : l.price,
-        vatPct: item ? item.vatRate : 0,
+        vatPct: item ? (foreignSupplier ? 0 : item.vatRate) : 0,
       } : l);
       if (item && isLastRow) nextLines.push(blankLine());
       return { ...f, lines: nextLines };

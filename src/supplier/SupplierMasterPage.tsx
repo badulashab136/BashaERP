@@ -16,7 +16,7 @@ interface SupplierRecord {
   id: string;
   nameEn: string; nameAr: string; accountCode: string; cr: string; unified: string; vat: string; zatcaName: string;
   vendorCategory: string; vendorGroup: string; sinceDate: string;
-  bldgNo: string; addNo: string; street: string; district: string; city: string; region: string; zone: string; postal: string; poBox: string;
+  bldgNo: string; addNo: string; street: string; district: string; city: string; region: string; zone: string; postal: string; poBox: string; country: string;
   contacts: Contact[];
   priceList: string; creditLimit: number; balance: number; manualStatus: string; activeStatus: boolean;
   crFiles: FileItem[]; vatFiles: FileItem[]; wathiqFiles: FileItem[];
@@ -353,6 +353,10 @@ export default function SupplierMasterPage() {
   const [zone,   setZone]         = useState('');
   const [postal, setPostal]       = useState('');
   const [poBox,  setPoBox]        = useState('');
+  const [country, setCountry]     = useState('Saudi Arabia');
+  // A supplier based outside Saudi Arabia — no KSA VAT registration, so the National
+  // Address / VAT fields below (which are KSA-specific) aren't required for them.
+  const isForeignSupplier = country.trim() !== '' && country.trim().toLowerCase() !== 'saudi arabia';
 
   /* lookup options */
   const [cityOptions,   setCityOptions]   = useState<string[]>([]);
@@ -413,7 +417,7 @@ export default function SupplierMasterPage() {
     setNameEn(prefillName || '');
     setNameAr(''); setAccountCode(''); setCr(''); setUnified(''); setVat(''); setZatcaName('');
     setVendorCategory(''); setVendorGroup('');
-    setBldgNo(''); setAddNo(''); setStreet(''); setDistrict(''); setCity(''); setRegion(''); setZone(''); setPostal(''); setPoBox('');
+    setBldgNo(''); setAddNo(''); setStreet(''); setDistrict(''); setCity(''); setRegion(''); setZone(''); setPostal(''); setPoBox(''); setCountry('Saudi Arabia');
     setContacts([]);
     setPriceList(() => { try { return localStorage.getItem('ksa_erp_company_defaults_v1_paymentTerms') || 'Net 30'; } catch { return 'Net 30'; } });
     setCreditLimit(0); setBalance(0); setManualStatus('Active');
@@ -426,7 +430,7 @@ export default function SupplierMasterPage() {
     setSinceDate(r.sinceDate);
     setNameEn(r.nameEn); setNameAr(r.nameAr); setAccountCode(r.accountCode); setCr(r.cr); setUnified(r.unified); setVat(r.vat); setZatcaName(r.zatcaName);
     setVendorCategory(r.vendorCategory); setVendorGroup(r.vendorGroup);
-    setBldgNo(r.bldgNo); setAddNo(r.addNo); setStreet(r.street); setDistrict(r.district); setCity(r.city); setRegion(r.region); setZone(r.zone); setPostal(r.postal); setPoBox(r.poBox);
+    setBldgNo(r.bldgNo); setAddNo(r.addNo); setStreet(r.street); setDistrict(r.district); setCity(r.city); setRegion(r.region); setZone(r.zone); setPostal(r.postal); setPoBox(r.poBox); setCountry(r.country || 'Saudi Arabia');
     setContacts(r.contacts);
     setPriceList(r.priceList); setCreditLimit(r.creditLimit); setBalance(r.balance); setManualStatus(r.manualStatus);
     setCrFiles(r.crFiles); setVatFiles(r.vatFiles); setWathiqFiles(r.wathiqFiles);
@@ -436,7 +440,7 @@ export default function SupplierMasterPage() {
     return {
       id, nameEn, nameAr, accountCode, cr, unified, vat, zatcaName,
       vendorCategory, vendorGroup, sinceDate,
-      bldgNo, addNo, street, district, city, region, zone, postal, poBox,
+      bldgNo, addNo, street, district, city, region, zone, postal, poBox, country,
       contacts, priceList, creditLimit, balance, manualStatus, activeStatus,
       crFiles, vatFiles, wathiqFiles,
     };
@@ -771,8 +775,13 @@ export default function SupplierMasterPage() {
             <div className="sup-card-title">ZATCA E-Invoicing</div>
             <div className="sup-form-grid">
               <div className="sup-field sup-field-full">
-                <label>VAT Registration Number (15 digits, starts &amp; ends with 3)<span className="sup-req">*</span></label>
-                <input className="sup-line-input" value={vat} maxLength={15} onChange={e => setVat(e.target.value)} />
+                <label>
+                  VAT Registration Number (15 digits, starts &amp; ends with 3)
+                  {isForeignSupplier
+                    ? <span className="sup-auto-badge">Not required — foreign supplier</span>
+                    : <span className="sup-req">*</span>}
+                </label>
+                <input className="sup-line-input" value={vat} maxLength={15} onChange={e => setVat(e.target.value)} placeholder={isForeignSupplier ? 'Leave blank if not KSA VAT-registered' : ''} />
               </div>
               <div className="sup-field sup-field-full">
                 <label>ZATCA taxpayer name (as registered)</label>
@@ -784,13 +793,22 @@ export default function SupplierMasterPage() {
           {/* National Address */}
           <div className="sup-card sup-card-full">
             <div className="sup-card-title">National Address</div>
+            {isForeignSupplier && (
+              <div className="sup-hint" style={{ marginBottom: 10 }}>
+                This is a foreign supplier — the KSA National Address fields below are optional; just fill in what applies.
+              </div>
+            )}
             <div className="sup-form-grid sup-form-grid-4">
-              <LineInput label="Building no." required value={bldgNo} maxLength={4} onChange={e => setBldgNo(e.target.value)} />
-              <LineInput label="Additional no." value={addNo} maxLength={4} onChange={e => setAddNo(e.target.value)} />
-              <LineInput label="Street name" required value={street} onChange={e => setStreet(e.target.value)} />
-              <LineInput label="District" required value={district} onChange={e => setDistrict(e.target.value)} />
               <div className="sup-field">
-                <label>City <span className="sup-req">*</span></label>
+                <label>Country</label>
+                <input className="sup-line-input" value={country} onChange={e => setCountry(e.target.value)} placeholder="Saudi Arabia" />
+              </div>
+              <LineInput label="Building no." required={!isForeignSupplier} value={bldgNo} maxLength={4} onChange={e => setBldgNo(e.target.value)} />
+              <LineInput label="Additional no." value={addNo} maxLength={4} onChange={e => setAddNo(e.target.value)} />
+              <LineInput label="Street name" required={!isForeignSupplier} value={street} onChange={e => setStreet(e.target.value)} />
+              <LineInput label="District" required={!isForeignSupplier} value={district} onChange={e => setDistrict(e.target.value)} />
+              <div className="sup-field">
+                <label>City {!isForeignSupplier && <span className="sup-req">*</span>}</label>
                 <Dropdown
                   options={cityOptions.map(c => ({ value: c, label: c }))}
                   value={city}
@@ -816,9 +834,8 @@ export default function SupplierMasterPage() {
                   placeholder="Auto-filled from city…"
                 />
               </div>
-              <LineInput label="Postal code" required value={postal} maxLength={5} onChange={e => setPostal(e.target.value)} />
+              <LineInput label="Postal code" required={!isForeignSupplier} value={postal} maxLength={5} onChange={e => setPostal(e.target.value)} />
               <LineInput label="P.O. Box" value={poBox} onChange={e => setPoBox(e.target.value)} />
-              <LineInput label="Country" value="Saudi Arabia" disabled />
             </div>
           </div>
 

@@ -116,8 +116,12 @@ function loadDefaultPOApprover(): string {
 /* ─── Suppliers — read from Supplier Master's own storage, so the PO's
    supplier picker is the real master list, not a separate directory ─── */
 interface SupplierRef {
-  id: string; nameEn: string; vendorGroup: string; vat: string; cr: string; address: string; priceList: string;
+  id: string; nameEn: string; vendorGroup: string; vat: string; cr: string; address: string; priceList: string; country: string;
   contacts: { name: string; phone: string; email: string; primary: boolean }[];
+}
+/** A supplier based outside Saudi Arabia — no KSA VAT charged on their bills. */
+function isForeignSupplierRef(s: SupplierRef | undefined): boolean {
+  return !!s && s.country.trim() !== '' && s.country.trim().toLowerCase() !== 'saudi arabia';
 }
 function composeAddress(s: any): string {
   const parts = [
@@ -134,7 +138,7 @@ function loadSupplierRefs(): SupplierRef[] {
       if (Array.isArray(data)) {
         return data.map((s: any) => ({
           id: s.id, nameEn: s.nameEn, vendorGroup: s.vendorGroup || '', vat: s.vat, cr: s.cr,
-          address: composeAddress(s), priceList: s.priceList,
+          address: composeAddress(s), priceList: s.priceList, country: s.country || 'Saudi Arabia',
           contacts: Array.isArray(s.contacts) ? s.contacts : [],
         }));
       }
@@ -490,6 +494,8 @@ export default function PurchaseOrderPage() {
   }
   function setLineItem(lineId: string, description: string) {
     const item = items.find(i => i.nameEn === description);
+    // A foreign supplier (no KSA VAT registration) charges no VAT — default new lines to 0% instead of the item's own rate.
+    const foreignSupplier = isForeignSupplierRef(suppliers.find(s => s.id === form.supplierId));
     setForm(f => {
       const isLastRow = f.lines[f.lines.length - 1]?.id === lineId;
       const nextLines = f.lines.map(l => l.id === lineId ? {
@@ -500,7 +506,7 @@ export default function PurchaseOrderPage() {
         unit: item ? item.baseUom : l.unit,
         price: item ? (item.wholesaleRate || item.stdCost || l.price) : l.price,
         // VAT comes from the Stock Item Master's own rate; with no item selected, leave it blank (0 is just "not set" here)
-        vatPct: item ? item.vatRate : 0,
+        vatPct: item ? (foreignSupplier ? 0 : item.vatRate) : 0,
       } : l);
       // auto-insert a fresh blank row once the last row gets an item, so the grid always has a ready row to type into
       if (item && isLastRow) nextLines.push(blankLine());
@@ -731,6 +737,7 @@ export default function PurchaseOrderPage() {
                   const match = suppliers.find(s => s.nameEn === v);
                   if (match) {
                     const c = supplierPrimaryContact(match);
+                    const foreign = isForeignSupplierRef(match);
                     setForm(f => ({
                       ...f,
                       supplierName: match.nameEn,
@@ -743,6 +750,12 @@ export default function PurchaseOrderPage() {
                       supplierPhone: c.phone,
                       supplierEmail: c.email,
                       paymentTerms: match.priceList || f.paymentTerms,
+                      // A foreign supplier charges no KSA VAT — re-zero any lines already on the PO;
+                      // switching back to a local supplier restores each line's own item VAT rate.
+                      lines: f.lines.map(l => ({
+                        ...l,
+                        vatPct: !l.itemId ? l.vatPct : foreign ? 0 : (items.find(i => i.id === l.itemId)?.vatRate ?? l.vatPct),
+                      })),
                     }));
                   } else {
                     setForm(f => ({ ...f, supplierName: v, supplierId: null }));
