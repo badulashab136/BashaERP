@@ -73,12 +73,12 @@ const SALES_MANAGER_SCREENS = [
 ];
 const PURCHASING_SCREENS = ['purchasing', 'purchaseorder', 'goodsintransit', 'grn', 'purchaseinvoice', 'supplier', 'stockitem', 'businessmasters'];
 const INVENTORY_SCREENS = ['stockonhand', 'stockposition', 'stockadjustment', 'stockitem', 'inventory', 'businessmasters'];
-const ACCOUNTANT_SCREENS = ['accounts', 'vatreturn', 'arapaging', 'company', 'customerstatement', 'costofsales'];
+const ACCOUNTANT_SCREENS = ['accounts', 'vatreturn', 'arapaging', 'receiptvoucher', 'paymentvoucher', 'company', 'customerstatement', 'costofsales'];
 const VIEWER_SCREENS = [
   'customer', 'supplier', 'stockitem', 'businessmasters', 'stockonhand', 'stockposition', 'inventory',
   'purchasing', 'purchaseorder', 'goodsintransit', 'grn', 'purchaseinvoice',
   'salesorder', 'deliverynote', 'salesinvoice', 'creditnote', 'dispatch', 'driverperformance', 'dispatchmanagement',
-  'customerstatement', 'pricelist', 'costofsales',
+  'customerstatement', 'pricelist', 'costofsales', 'receiptvoucher', 'paymentvoucher',
 ];
 const COMMON_SCREENS = ['dashboard', 'orgchart', 'chat']; // not business-sensitive; visible to every non-driver role
 

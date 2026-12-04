@@ -7,6 +7,8 @@ import BusinessMastersPage from './masters/BusinessMastersPage';
 import AccountsPage from './accounts/AccountsPage';
 import VATReturnPage from './accounting/VATReturnPage';
 import ARAPAgingPage from './accounting/ARAPAgingPage';
+import ReceiptVoucherPage from './accounting/ReceiptVoucherPage';
+import PaymentVoucherPage from './accounting/PaymentVoucherPage';
 import OrgChartPage from './orgchart/OrgChartPage';
 import PurchasingPage from './purchase/PurchasingPage';
 import InventoryPage from './stock/InventoryPage';
@@ -35,6 +37,8 @@ export function AppRoutes() {
         <Route path="/accounts"      element={<AccountsPage />} />
         <Route path="/vat-return"    element={<VATReturnPage />} />
         <Route path="/ar-ap-aging"   element={<ARAPAgingPage />} />
+        <Route path="/receipt-voucher" element={<ReceiptVoucherPage />} />
+        <Route path="/payment-voucher" element={<PaymentVoucherPage />} />
         <Route path="/purchasing"    element={<PurchasingPage />} />
         <Route path="/purchase-order" element={<Navigate to="/purchasing" replace />} />
         <Route path="/goods-in-transit" element={<Navigate to="/purchasing" replace />} />

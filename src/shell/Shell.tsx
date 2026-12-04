@@ -27,6 +27,8 @@ const SCREENS: Record<string, ScreenMeta> = {
   accounts:  { mod: 'Masters', title: 'Chart of Accounts',  ar: 'دليل الحسابات',   icon: 'fa-book',          prefix: 'COA-', impact: 'Master Setup', desc: 'Ledger master — name, group, account type, parent hierarchy, opening balance.', to: '/accounts' },
   vatreturn: { mod: 'Accounting', title: 'VAT Return', ar: 'إقرار ضريبة القيمة المضافة', icon: 'fa-percent', prefix: 'VAT-', impact: 'Report', desc: 'Output VAT from Approved/Paid Sales Invoices and Credit Notes, Input VAT from Approved/Paid Purchase Invoices, grouped by rate for a chosen period.', to: '/vat-return' },
   arapaging: { mod: 'Accounting', title: 'AR/AP Aging', ar: 'أعمار الذمم', icon: 'fa-hourglass-half', prefix: 'AGE-', impact: 'Report', desc: 'Outstanding Approved Sales/Purchase Invoices per customer/supplier, bucketed by days overdue against the due date.', to: '/ar-ap-aging' },
+  receiptvoucher: { mod: 'Accounting', title: 'Receipt Voucher', ar: 'سند قبض', icon: 'fa-hand-holding-dollar', prefix: 'RV-', impact: 'Transaction', desc: 'Record money received from a customer, supplier or other ledger, in Single or Multiple mode, with bill-wise allocation against Approved invoices.', to: '/receipt-voucher' },
+  paymentvoucher: { mod: 'Accounting', title: 'Payment Voucher', ar: 'سند صرف', icon: 'fa-money-bill-transfer', prefix: 'PV-', impact: 'Transaction', desc: 'Record money paid to a supplier, customer or other ledger, in Single or Multiple mode, with bill-wise allocation against Approved invoices.', to: '/payment-voucher' },
   purchaseorder: { mod: 'Purchasing', title: 'Purchase Orders', ar: 'أوامر الشراء', icon: 'fa-cart-shopping', prefix: 'PO-', impact: 'Transaction', desc: 'Issue purchase orders to suppliers with line items from Stock Items, linked to a receiving warehouse, with VAT totals.', to: '/purchase-order' },
   goodsintransit: { mod: 'Purchasing', title: 'Goods In Transit', ar: 'البضائع قيد النقل', icon: 'fa-ship', prefix: 'GIT-', impact: 'Transaction', desc: 'Track a shipment from supplier order confirmation through loading and transit to arrival, against an Approved purchase order — visibility only, never affects Stock on Hand until a GRN is raised.', to: '/goods-in-transit' },
   grn:           { mod: 'Purchasing', title: 'Goods Receipt Notes', ar: 'إشعارات استلام البضائع', icon: 'fa-dolly', prefix: 'GRN-', impact: 'Transaction', desc: 'Record goods received against an Approved purchase order, tracking ordered vs received quantities per line.', to: '/grn' },
@@ -115,6 +117,8 @@ const GROUPS: SbGroup[] = [
     sections: [{ items: [
       { key: 'vatreturn', title: 'VAT Return', icon: 'fa-percent' },
       { key: 'arapaging', title: 'AR/AP Aging', icon: 'fa-hourglass-half' },
+      { key: 'receiptvoucher', title: 'Receipt Voucher', icon: 'fa-hand-holding-dollar' },
+      { key: 'paymentvoucher', title: 'Payment Voucher', icon: 'fa-money-bill-transfer' },
     ] }],
   },
   {
