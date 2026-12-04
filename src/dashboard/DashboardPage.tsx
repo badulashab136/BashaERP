@@ -1,27 +1,33 @@
-import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useState } from 'react';
 import './DashboardPage.css';
 import { useCompany } from '../company/CompanyContext';
 import { canSeeScreen, roleLabel } from '../lib/permissions';
-import { fetchSalesDocuments } from '../lib/salesDocuments';
-import { fetchPurchaseDocuments } from '../lib/purchaseDocuments';
-import { fetchDispatches } from '../lib/dispatches';
+import { fetchSalesDocuments, type SalesDocRow } from '../lib/salesDocuments';
+import { fetchPurchaseDocuments, type PurchaseDocRow } from '../lib/purchaseDocuments';
+import { fetchDispatches, type DispatchRow } from '../lib/dispatches';
 import { fetchMasterRows } from '../lib/masterRows';
+import OverviewTab from './OverviewTab';
+import AnalyticsTab from './AnalyticsTab';
+import ApprovalsTab from './ApprovalsTab';
+import RecentTransactionsTab from './RecentTransactionsTab';
+import CashPositionTab from './CashPositionTab';
+import QuickActionsTab from './QuickActionsTab';
 
-/* ── Dashboard — a read-only landing page summarizing what needs attention
+/* ── Dashboard — a tabbed landing page summarizing what needs attention
    across modules, computed directly from the same tables each module's own
    page already reads (sales_documents, purchase_documents, dispatches,
-   master_rows). No new tables, no caching — just a handful of parallel
-   fetches on load. Cards are filtered to what the signed-in role can already
-   see, same as the sidebar, so nobody is shown a KPI they can't click into. */
+   master_rows). No new tables, no caching — one round of parallel fetches
+   on load, shared across every tab. Each tab filters what it shows to what
+   the signed-in role can already see, same as the sidebar. */
 
 interface StockItemLite {
+  id: string;
   nameEn: string;
   reorderLevel?: number;
   godowns?: { qty: number }[];
 }
 
-interface Counts {
+export interface Counts {
   soPending: number;
   poPending: number;
   piPending: number;
@@ -33,21 +39,36 @@ interface Counts {
   totalSuppliers: number;
 }
 
-const BLANK: Counts = {
-  soPending: 0, poPending: 0, piPending: 0,
-  dispatchInProgress: 0, goodsInTransit: 0,
-  lowStock: 0, totalItems: 0, totalCustomers: 0, totalSuppliers: 0,
-};
+const TABS = [
+  { key: 'overview', label: 'Dashboard', icon: 'fa-gauge-high' },
+  { key: 'analytics', label: 'Analytics', icon: 'fa-chart-line' },
+  { key: 'approvals', label: 'Approvals', icon: 'fa-clipboard-check' },
+  { key: 'recent', label: 'Recent Transactions', icon: 'fa-clock-rotate-left' },
+  { key: 'cash', label: 'Cash Position', icon: 'fa-sack-dollar' },
+  { key: 'quick', label: 'Quick Actions', icon: 'fa-bolt' },
+] as const;
 
 export default function DashboardPage() {
   const { company } = useCompany();
-  const navigate = useNavigate();
   const myRole = company?.role ?? null;
   const companyId = company?.companyId ?? null;
 
+  const [activeTab, setActiveTab] = useState<string>('overview');
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [counts, setCounts] = useState<Counts>(BLANK);
+
+  const [so, setSo] = useState<SalesDocRow[]>([]);
+  const [dn, setDn] = useState<SalesDocRow[]>([]);
+  const [si, setSi] = useState<SalesDocRow[]>([]);
+  const [cn, setCn] = useState<SalesDocRow[]>([]);
+  const [po, setPo] = useState<PurchaseDocRow[]>([]);
+  const [git, setGit] = useState<PurchaseDocRow[]>([]);
+  const [grn, setGrn] = useState<PurchaseDocRow[]>([]);
+  const [pi, setPi] = useState<PurchaseDocRow[]>([]);
+  const [dispatches, setDispatches] = useState<DispatchRow[]>([]);
+  const [items, setItems] = useState<StockItemLite[]>([]);
+  const [customerCount, setCustomerCount] = useState(0);
+  const [supplierCount, setSupplierCount] = useState(0);
 
   useEffect(() => {
     if (!companyId) { setLoading(false); return; }
@@ -56,33 +77,27 @@ export default function DashboardPage() {
     setLoadError(null);
     (async () => {
       try {
-        const [so, po, pi, git, dispatches, items, customers, suppliers] = await Promise.all([
+        const [soR, dnR, siR, cnR, poR, gitR, grnR, piR, dispR, itemsR, custR, supR] = await Promise.all([
           fetchSalesDocuments(companyId, 'sales_order'),
+          fetchSalesDocuments(companyId, 'delivery_note'),
+          fetchSalesDocuments(companyId, 'sales_invoice'),
+          fetchSalesDocuments(companyId, 'credit_note'),
           fetchPurchaseDocuments(companyId, 'purchase_order'),
-          fetchPurchaseDocuments(companyId, 'purchase_invoice'),
           fetchPurchaseDocuments(companyId, 'goods_in_transit'),
+          fetchPurchaseDocuments(companyId, 'grn'),
+          fetchPurchaseDocuments(companyId, 'purchase_invoice'),
           fetchDispatches(companyId),
           fetchMasterRows<StockItemLite>(companyId, 'stockItems'),
           fetchMasterRows<unknown>(companyId, 'customers'),
           fetchMasterRows<unknown>(companyId, 'suppliers'),
         ]);
         if (!active) return;
-        const lowStock = items.rows.filter(r => {
-          const d = r.data;
-          const total = (d.godowns || []).reduce((s, g) => s + (g.qty || 0), 0);
-          return (d.reorderLevel || 0) > 0 && total <= (d.reorderLevel || 0);
-        }).length;
-        setCounts({
-          soPending: so.filter(d => d.status === 'Pending Approval').length,
-          poPending: po.filter(d => d.status === 'Pending Approval').length,
-          piPending: pi.filter(d => d.status === 'Pending Approval').length,
-          dispatchInProgress: dispatches.filter(d => ['Assigned', 'Loaded', 'On the Way'].includes(d.status)).length,
-          goodsInTransit: git.filter(d => ['Order Confirmed', 'Loaded', 'In Transit'].includes(d.status)).length,
-          lowStock,
-          totalItems: items.rows.length,
-          totalCustomers: customers.rows.length,
-          totalSuppliers: suppliers.rows.length,
-        });
+        setSo(soR); setDn(dnR); setSi(siR); setCn(cnR);
+        setPo(poR); setGit(gitR); setGrn(grnR); setPi(piR);
+        setDispatches(dispR);
+        setItems(itemsR.rows.map(r => r.data));
+        setCustomerCount(custR.rows.length);
+        setSupplierCount(supR.rows.length);
       } catch (err) {
         if (active) setLoadError(err instanceof Error ? err.message : 'Could not load dashboard data.');
       } finally {
@@ -92,20 +107,24 @@ export default function DashboardPage() {
     return () => { active = false; };
   }, [companyId]);
 
-  const attentionCards = [
-    { key: 'salesorder', label: 'Sales Orders — Pending Approval', value: counts.soPending, to: '/sales-order', icon: 'fa-file-signature' },
-    { key: 'purchasing', label: 'Purchase Orders — Pending Approval', value: counts.poPending, to: '/purchasing', icon: 'fa-cart-shopping' },
-    { key: 'purchasing', label: 'Purchase Invoices — Pending Approval', value: counts.piPending, to: '/purchasing', icon: 'fa-file-invoice-dollar' },
-    { key: 'purchasing', label: 'Goods In Transit', value: counts.goodsInTransit, to: '/purchasing', icon: 'fa-ship' },
-    { key: 'dispatchmanagement', label: 'Dispatches In Progress', value: counts.dispatchInProgress, to: '/dispatch-management', icon: 'fa-truck-fast' },
-    { key: 'inventory', label: 'Low Stock Items', value: counts.lowStock, to: '/inventory', icon: 'fa-triangle-exclamation' },
-  ].filter(c => canSeeScreen(myRole, c.key));
+  const counts = useMemo<Counts>(() => ({
+    soPending: so.filter(d => d.status === 'Pending Approval').length,
+    poPending: po.filter(d => d.status === 'Pending Approval').length,
+    piPending: pi.filter(d => d.status === 'Pending Approval').length,
+    dispatchInProgress: dispatches.filter(d => ['Assigned', 'Loaded', 'On the Way'].includes(d.status)).length,
+    goodsInTransit: git.filter(d => ['Order Confirmed', 'Loaded', 'In Transit'].includes(d.status)).length,
+    lowStock: items.filter(it => {
+      const total = (it.godowns || []).reduce((s, g) => s + (g.qty || 0), 0);
+      return (it.reorderLevel || 0) > 0 && total <= (it.reorderLevel || 0);
+    }).length,
+    totalItems: items.length,
+    totalCustomers: customerCount,
+    totalSuppliers: supplierCount,
+  }), [so, po, pi, dispatches, git, items, customerCount, supplierCount]);
 
-  const glanceCards = [
-    { key: 'businessmasters', label: 'Stock Items', value: counts.totalItems, to: '/masters', icon: 'fa-boxes' },
-    { key: 'businessmasters', label: 'Customers', value: counts.totalCustomers, to: '/masters', icon: 'fa-users' },
-    { key: 'businessmasters', label: 'Suppliers', value: counts.totalSuppliers, to: '/masters', icon: 'fa-industry' },
-  ].filter(c => canSeeScreen(myRole, c.key));
+  const itemNameById = useMemo(() => new Map(items.map(it => [it.id, it.nameEn])), [items]);
+
+  const visibleTabs = TABS; // every tab self-filters its own content by role; the tab itself always shows
 
   return (
     <div className="dash-page">
@@ -118,50 +137,33 @@ export default function DashboardPage() {
         </div>
       </div>
 
+      <div className="dash-tabbar">
+        {visibleTabs.map(t => (
+          <button
+            key={t.key}
+            className={`dash-tab${activeTab === t.key ? ' active' : ''}`}
+            onClick={() => setActiveTab(t.key)}
+          >
+            <i className={`fa-solid ${t.icon}`} />{t.label}
+          </button>
+        ))}
+      </div>
+
       {loadError && <div className="dash-error">{loadError}</div>}
 
       {loading ? (
         <div className="dash-loading">Loading…</div>
       ) : (
-        <>
-          {attentionCards.length > 0 && (
-            <>
-              <div className="dash-section-label">Needs attention</div>
-              <div className="dash-grid">
-                {attentionCards.map((c, i) => (
-                  <button
-                    key={c.label + i}
-                    className={`dash-card${c.value > 0 ? ' dash-card-alert' : ''}`}
-                    onClick={() => navigate(c.to)}
-                  >
-                    <i className={`fa-solid ${c.icon} dash-card-icon`} />
-                    <div className="dash-card-value">{c.value}</div>
-                    <div className="dash-card-label">{c.label}</div>
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-
-          {glanceCards.length > 0 && (
-            <>
-              <div className="dash-section-label">At a glance</div>
-              <div className="dash-grid">
-                {glanceCards.map((c, i) => (
-                  <button key={c.label + i} className="dash-card" onClick={() => navigate(c.to)}>
-                    <i className={`fa-solid ${c.icon} dash-card-icon`} />
-                    <div className="dash-card-value">{c.value}</div>
-                    <div className="dash-card-label">{c.label}</div>
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-
-          {attentionCards.length === 0 && glanceCards.length === 0 && (
-            <div className="dash-empty">No summary available for your role yet.</div>
-          )}
-        </>
+        <div className="dash-tab-content">
+          {activeTab === 'overview' && <OverviewTab counts={counts} myRole={myRole} />}
+          {activeTab === 'analytics' && canSeeScreen(myRole, 'salesinvoice') && <AnalyticsTab si={si} pi={pi} itemNameById={itemNameById} />}
+          {activeTab === 'analytics' && !canSeeScreen(myRole, 'salesinvoice') && <div className="dash-empty">Not available for your role.</div>}
+          {activeTab === 'approvals' && <ApprovalsTab so={so} dn={dn} si={si} cn={cn} po={po} grn={grn} pi={pi} myRole={myRole} />}
+          {activeTab === 'recent' && <RecentTransactionsTab so={so} dn={dn} si={si} cn={cn} po={po} git={git} grn={grn} pi={pi} dispatches={dispatches} myRole={myRole} />}
+          {activeTab === 'cash' && canSeeScreen(myRole, 'arapaging') && <CashPositionTab si={si} pi={pi} />}
+          {activeTab === 'cash' && !canSeeScreen(myRole, 'arapaging') && <div className="dash-empty">Not available for your role.</div>}
+          {activeTab === 'quick' && <QuickActionsTab myRole={myRole} />}
+        </div>
       )}
     </div>
   );
