@@ -1,0 +1,16 @@
+{
+  "name": "KSA ERP",
+  "short_name": "KSA ERP",
+  "description": "Soudal Trading Co. ERP — Sales, Purchasing, Inventory, Dispatch and Accounting.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f9fafb",
+  "theme_color": "#3b5bdb",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

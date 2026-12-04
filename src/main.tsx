@@ -12,3 +12,15 @@ createRoot(document.getElementById('root') as HTMLElement).render(
     <App />
   </StrictMode>,
 );
+
+// Register the PWA service worker so Chrome/Android offer a real "Install
+// app" option instead of a plain shortcut. See public/sw.js — it does no
+// caching, it only exists to satisfy installability criteria.
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {
+      // Non-fatal — the app works fine without it, just without the
+      // native "Install" prompt.
+    });
+  });
+}
