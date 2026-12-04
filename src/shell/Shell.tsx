@@ -30,6 +30,7 @@ const SCREENS: Record<string, ScreenMeta> = {
   goodsintransit: { mod: 'Purchasing', title: 'Goods In Transit', ar: 'البضائع قيد النقل', icon: 'fa-ship', prefix: 'GIT-', impact: 'Transaction', desc: 'Track a shipment from supplier order confirmation through loading and transit to arrival, against an Approved purchase order — visibility only, never affects Stock on Hand until a GRN is raised.', to: '/goods-in-transit' },
   grn:           { mod: 'Purchasing', title: 'Goods Receipt Notes', ar: 'إشعارات استلام البضائع', icon: 'fa-dolly', prefix: 'GRN-', impact: 'Transaction', desc: 'Record goods received against an Approved purchase order, tracking ordered vs received quantities per line.', to: '/grn' },
   purchaseinvoice: { mod: 'Purchasing', title: 'Purchase Invoices', ar: 'فواتير الشراء', icon: 'fa-file-invoice-dollar', prefix: 'PINV-', impact: 'Transaction', desc: "Record the supplier's bill against a purchase order, with VAT totals, due date, and approval.", to: '/purchase-invoice' },
+  purchasing: { mod: 'Purchasing', title: 'Purchasing', ar: 'المشتريات', icon: 'fa-cart-shopping', prefix: 'PUR-', impact: 'Module', desc: 'Purchase Orders, Goods In Transit, GRN and Purchase Invoices together in one tabbed screen.', to: '/purchasing' },
   stockonhand: { mod: 'Inventory', title: 'Stock on Hand', ar: 'المخزون المتاح', icon: 'fa-warehouse', prefix: 'SOH-', impact: 'Inventory View', desc: 'Opening stock plus everything received via GRN, per item — with low-stock flags against each item\'s reorder level.', to: '/stock-on-hand' },
   stockposition: { mod: 'Inventory', title: 'Stock Position', ar: 'وضع المخزون', icon: 'fa-chart-pie', prefix: 'SPS-', impact: 'Inventory View', desc: 'Closing Stock, In Transit and Back Order side by side per item, with a simple total of the three.', to: '/stock-position' },
   stockadjustment: { mod: 'Inventory', title: 'Stock Adjustments', ar: 'تسويات المخزون', icon: 'fa-sliders', prefix: 'SADJ-', impact: 'Transaction', desc: 'Manual quantity corrections and warehouse-to-warehouse transfers, with approver and reason, feeding into Stock on Hand.', to: '/stock-adjustment' },
@@ -83,10 +84,7 @@ const GROUPS: SbGroup[] = [
   {
     key: 'purchasing', label: 'Purchasing', icon: 'fa-cart-shopping',
     sections: [{ items: [
-      { key: 'purchaseorder', title: 'Purchase Orders', icon: 'fa-cart-shopping' },
-      { key: 'goodsintransit', title: 'Goods In Transit', icon: 'fa-ship' },
-      { key: 'grn', title: 'Goods Receipt Notes', icon: 'fa-dolly' },
-      { key: 'purchaseinvoice', title: 'Purchase Invoices', icon: 'fa-file-invoice-dollar' },
+      { key: 'purchasing', title: 'Purchasing', icon: 'fa-cart-shopping' },
     ] }],
   },
   {

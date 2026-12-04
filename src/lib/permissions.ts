@@ -59,17 +59,20 @@ export function roleLabel(role: string | null | undefined): string {
 // get 'inventory' — Stock Items (its only tab there before) now lives under
 // 'businessmasters' instead, and Purchasing has no access to the other
 // Inventory tabs, so the Inventory screen would otherwise show empty for it.
+// Same pattern again for 'purchasing' — the single tabbed Purchase Orders /
+// Goods In Transit / GRN / Purchase Invoices screen — granted alongside the
+// four old per-screen keys, which PurchasingPage checks individually per tab.
 const SALES_SCREENS = ['salesorder', 'stockonhand', 'inventory', 'customerstatement', 'pricelist', 'dispatch'];
 const SALES_MANAGER_SCREENS = [
   'customer', 'businessmasters', 'salesorder', 'deliverynote', 'salesinvoice', 'creditnote', 'stockonhand', 'inventory',
   'customerstatement', 'pricelist', 'costofsales', 'dispatch', 'driverperformance', 'driver',
 ];
-const PURCHASING_SCREENS = ['purchaseorder', 'goodsintransit', 'grn', 'purchaseinvoice', 'supplier', 'stockitem', 'businessmasters'];
+const PURCHASING_SCREENS = ['purchasing', 'purchaseorder', 'goodsintransit', 'grn', 'purchaseinvoice', 'supplier', 'stockitem', 'businessmasters'];
 const INVENTORY_SCREENS = ['stockonhand', 'stockposition', 'stockadjustment', 'stockitem', 'inventory', 'businessmasters'];
 const ACCOUNTANT_SCREENS = ['accounts', 'vatreturn', 'arapaging', 'company', 'customerstatement', 'costofsales'];
 const VIEWER_SCREENS = [
   'customer', 'supplier', 'stockitem', 'businessmasters', 'stockonhand', 'stockposition', 'inventory',
-  'purchaseorder', 'goodsintransit', 'grn', 'purchaseinvoice',
+  'purchasing', 'purchaseorder', 'goodsintransit', 'grn', 'purchaseinvoice',
   'salesorder', 'deliverynote', 'salesinvoice', 'creditnote', 'dispatch', 'driverperformance',
   'customerstatement', 'pricelist', 'costofsales',
 ];

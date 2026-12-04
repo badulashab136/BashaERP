@@ -7,10 +7,7 @@ import AccountsPage from './accounts/AccountsPage';
 import VATReturnPage from './accounting/VATReturnPage';
 import ARAPAgingPage from './accounting/ARAPAgingPage';
 import OrgChartPage from './orgchart/OrgChartPage';
-import PurchaseOrderPage from './purchase/PurchaseOrderPage';
-import GoodsInTransitPage from './purchase/GoodsInTransitPage';
-import GRNPage from './purchase/GRNPage';
-import PurchaseInvoicePage from './purchase/PurchaseInvoicePage';
+import PurchasingPage from './purchase/PurchasingPage';
 import InventoryPage from './stock/InventoryPage';
 import StockTransferPage from './stock/StockTransferPage';
 import CycleCountPage from './stock/CycleCountPage';
@@ -39,10 +36,11 @@ export function AppRoutes() {
         <Route path="/accounts"      element={<AccountsPage />} />
         <Route path="/vat-return"    element={<VATReturnPage />} />
         <Route path="/ar-ap-aging"   element={<ARAPAgingPage />} />
-        <Route path="/purchase-order" element={<PurchaseOrderPage />} />
-        <Route path="/goods-in-transit" element={<GoodsInTransitPage />} />
-        <Route path="/grn"           element={<GRNPage />} />
-        <Route path="/purchase-invoice" element={<PurchaseInvoicePage />} />
+        <Route path="/purchasing"    element={<PurchasingPage />} />
+        <Route path="/purchase-order" element={<Navigate to="/purchasing" replace />} />
+        <Route path="/goods-in-transit" element={<Navigate to="/purchasing" replace />} />
+        <Route path="/grn"           element={<Navigate to="/purchasing" replace />} />
+        <Route path="/purchase-invoice" element={<Navigate to="/purchasing" replace />} />
         <Route path="/inventory"     element={<InventoryPage />} />
         <Route path="/stock-transfer" element={<StockTransferPage />} />
         <Route path="/cycle-count" element={<CycleCountPage />} />
