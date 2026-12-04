@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import './VoucherFormPage.css';
 import SearchableDropdown from '../components/SearchableDropdown';
+import Dropdown from '../components/Dropdown';
 import { loadApprovalRulesCache } from '../company/CompanyProfilePage';
 import { useCompany } from '../company/CompanyContext';
 import { useAuth } from '../auth/AuthProvider';
@@ -296,9 +297,8 @@ export default function VoucherFormPage({ voucherType }: VoucherFormPageProps) {
             <i className="fa-solid fa-magnifying-glass vch-search-icon" />
             <input className="vch-search" placeholder="Search voucher no. or party…" value={search} onChange={e => setSearch(e.target.value)} />
           </div>
-          <select className="vch-status-filter" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
-            {['All', 'Draft', 'Pending Approval', 'Approved', 'Cancelled'].map(s => <option key={s} value={s}>{s}</option>)}
-          </select>
+          <Dropdown className="vch-status-filter" value={statusFilter} onChange={setStatusFilter}
+            options={['All', 'Draft', 'Pending Approval', 'Approved', 'Cancelled']} />
         </div>
 
         <div className="vch-table-wrap">
@@ -391,11 +391,8 @@ export default function VoucherFormPage({ voucherType }: VoucherFormPageProps) {
           </div>
           <div>
             <div className="field-label">Cash / Bank</div>
-            <select className="line-input" value={form.cashBankType} disabled={locked}
-              onChange={e => setForm(f => ({ ...f, cashBankType: e.target.value as 'cash' | 'bank', bankId: e.target.value === 'cash' ? null : f.bankId, paymentMode: e.target.value === 'cash' ? 'cash' : f.paymentMode }))}>
-              <option value="cash">Cash</option>
-              <option value="bank">Bank</option>
-            </select>
+            <Dropdown value={form.cashBankType} disabled={locked} options={[{ value: 'cash', label: 'Cash' }, { value: 'bank', label: 'Bank' }]}
+              onChange={v => setForm(f => ({ ...f, cashBankType: v as 'cash' | 'bank', bankId: v === 'cash' ? null : f.bankId, paymentMode: v === 'cash' ? 'cash' : f.paymentMode }))} />
           </div>
           {form.cashBankType === 'bank' && (
             <div>
@@ -411,10 +408,8 @@ export default function VoucherFormPage({ voucherType }: VoucherFormPageProps) {
           {form.cashBankType === 'bank' && (
             <div>
               <div className="field-label">Payment Mode</div>
-              <select className="line-input" value={form.paymentMode} disabled={locked}
-                onChange={e => setForm(f => ({ ...f, paymentMode: e.target.value as Voucher['paymentMode'] }))}>
-                {PAYMENT_MODES.filter(m => m.value !== 'cash').map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
-              </select>
+              <Dropdown value={form.paymentMode} disabled={locked} options={PAYMENT_MODES.filter(m => m.value !== 'cash')}
+                onChange={v => setForm(f => ({ ...f, paymentMode: v as Voucher['paymentMode'] }))} />
             </div>
           )}
           {(form.paymentMode === 'cheque' || form.paymentMode === 'bank_transfer' || form.paymentMode === 'card') && (
@@ -445,12 +440,8 @@ export default function VoucherFormPage({ voucherType }: VoucherFormPageProps) {
           <div className="field-group">
             <div>
               <div className="field-label">Ledger Type</div>
-              <select className="line-input" value={form.partyType} disabled={locked}
-                onChange={e => setHeaderPartyType(e.target.value as PartyType)}>
-                <option value="customer">Customer</option>
-                <option value="supplier">Supplier</option>
-                <option value="other">Other Ledger</option>
-              </select>
+              <Dropdown value={form.partyType} disabled={locked} onChange={v => setHeaderPartyType(v as PartyType)}
+                options={[{ value: 'customer', label: 'Customer' }, { value: 'supplier', label: 'Supplier' }, { value: 'other', label: 'Other Ledger' }]} />
             </div>
             <div>
               <div className="field-label">{form.partyType === 'other' ? 'Account' : form.partyType === 'customer' ? 'Customer' : 'Supplier'}</div>
@@ -505,12 +496,9 @@ export default function VoucherFormPage({ voucherType }: VoucherFormPageProps) {
                   const opts = l.partyType === 'customer' ? customers.map(c => c.name) : l.partyType === 'supplier' ? suppliers.map(s => s.name) : accounts.map(a => a.name);
                   return (
                     <tr key={l.id}>
-                      <td style={{ minWidth: 120 }}>
-                        <select className="line-input" value={l.partyType} disabled={locked} onChange={e => setRowPartyType(l.id, e.target.value as PartyType)}>
-                          <option value="customer">Customer</option>
-                          <option value="supplier">Supplier</option>
-                          <option value="other">Other Ledger</option>
-                        </select>
+                      <td style={{ minWidth: 150 }}>
+                        <Dropdown value={l.partyType} disabled={locked} onChange={v => setRowPartyType(l.id, v as PartyType)}
+                          options={[{ value: 'customer', label: 'Customer' }, { value: 'supplier', label: 'Supplier' }, { value: 'other', label: 'Other Ledger' }]} />
                       </td>
                       <td style={{ minWidth: 180 }}>
                         <SearchableDropdown value={l.partyName} onChange={name => setRowParty(l.id, name)} options={opts}
@@ -518,11 +506,8 @@ export default function VoucherFormPage({ voucherType }: VoucherFormPageProps) {
                       </td>
                       <td style={{ minWidth: 160 }}>
                         {l.partyType !== 'other' && l.partyId ? (
-                          <select className="line-input" value={l.againstDocId || ''} disabled={locked}
-                            onChange={e => setRowAgainstDoc(l.id, e.target.value)}>
-                            <option value="">On account</option>
-                            {docs.map(d => <option key={d.id} value={d.id}>{d.docNumber} ({money(d.balanceDue)})</option>)}
-                          </select>
+                          <Dropdown value={l.againstDocId || ''} disabled={locked} onChange={v => setRowAgainstDoc(l.id, v)}
+                            options={[{ value: '', label: 'On account' }, ...docs.map(d => ({ value: d.id, label: `${d.docNumber} (${money(d.balanceDue)})` }))]} />
                         ) : <span className="vch-cell-muted">—</span>}
                       </td>
                       <td style={{ textAlign: 'right', minWidth: 110 }}>
