@@ -1,0 +1,14 @@
+/* Sign-in page: the factory photo behind the card, with a dark wash so the card and text stay readable. */
+.signin.signin-bg {
+  background-image:
+    linear-gradient(180deg, rgba(30, 27, 75, 0.55), rgba(30, 27, 75, 0.7)),
+    url('../assets/login-bg.jpg');
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-color: #1E1B4B;
+}
+.signin.signin-bg .signin-card {
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+}

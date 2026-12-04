@@ -1,0 +1,75 @@
+/* Shared UI states, focus rings and motion tokens. Loaded once from main.tsx. */
+:root {
+  --motion-fast: 120ms;
+  --motion-base: 200ms;
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ui-focus: #1e40af;
+}
+
+/* Keyboard focus: visible ring for keyboard users only */
+button:focus-visible, a:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Smooth hover/press feedback on buttons */
+button, .btn {
+  transition: background-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out), box-shadow var(--motion-base) var(--ease-out), transform var(--motion-fast) var(--ease-out);
+}
+button:active:not(:disabled) { transform: scale(0.98); }
+
+/* Error banner */
+.ui-error { display: flex; align-items: center; gap: 8px; background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; padding: 8px 12px; border-radius: 6px; font-size: 11.5px; }
+.ui-error-retry { margin-inline-start: auto; background: #fff; border: 1px solid #fecaca; color: #b91c1c; padding: 3px 10px; border-radius: 4px; cursor: pointer; font-size: 11px; }
+
+/* Respect users who ask for less motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
+
+/* ---- Button scale: one size for every module ----
+   Modules style their own buttons, so each family is matched with a doubled class
+   (same specificity as the module rules) and loads after them, so these sizes win. */
+.btn.btn, .so-btn.so-btn, .so-btn-outline.so-btn-outline, .so-btn-confirm.so-btn-confirm, .pft-btn.pft-btn,
+.header-btns > button, .tool-btns > button {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 6px !important;
+  min-height: 34px !important;
+  padding: 6px 14px !important;
+  font-size: 13px !important;
+  line-height: 1.2 !important;
+  border-radius: 8px !important;
+  white-space: nowrap;
+}
+.btn-sm.btn-sm {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 5px !important;
+  min-height: 28px !important;
+  padding: 4px 10px !important;
+  font-size: 12px !important;
+  line-height: 1.2 !important;
+  border-radius: 6px !important;
+  white-space: nowrap;
+}
+.icon-btn.icon-btn, .row-btn.row-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 30px !important;
+  height: 30px !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  font-size: 15px !important;
+  line-height: 1 !important;
+  border-radius: 6px !important;
+}
+/* Icons inside any button take the button's font size, so they scale with it. */
+.btn .fa-icon, .btn-sm .fa-icon, .icon-btn .fa-icon, .row-btn .fa-icon, .so-btn .fa-icon, .so-btn-outline .fa-icon, .so-btn-confirm .fa-icon, .pft-btn .fa-icon, .header-btns > button .fa-icon, .tool-btns > button .fa-icon {
+  flex-shrink: 0;
+  vertical-align: middle;
+}

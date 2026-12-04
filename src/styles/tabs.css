@@ -1,0 +1,59 @@
+/* Shared tab strip for every screen: underline style. The active tab has a blue underline and blue text.
+   Works on .tabs, .im-tabs and .sreg-tabs wrappers with .tab or .im-tab buttons, and .tab-badge counts. */
+.tabs,
+.im-tabs,
+.sreg-tabs {
+  display: flex !important;
+  align-items: flex-end;
+  gap: 4px !important;
+  border-bottom: 1px solid #e2e8f0 !important;
+  margin-bottom: 8px !important;
+  overflow-x: auto;
+}
+
+.tab,
+.im-tab {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  height: 34px !important;
+  padding: 0 12px !important;
+  margin: 0 0 -1px !important;
+  border: none !important;
+  border-bottom: 2px solid transparent !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: #475569 !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  white-space: nowrap !important;
+  cursor: pointer !important;
+  text-decoration: none !important;
+}
+
+.tab:hover,
+.im-tab:hover {
+  color: #1e40af !important;
+}
+
+.tab.active,
+.im-tab.active,
+.im-tab-on {
+  color: #1e40af !important;
+  border-bottom-color: #1e40af !important;
+  font-weight: 600 !important;
+}
+
+.tab-badge {
+  font-size: 11px;
+  font-weight: 600;
+  background: #e2e8f0;
+  color: #334155;
+  border-radius: 9px;
+  padding: 1px 7px;
+}
+
+.tab.active .tab-badge {
+  background: #dbeafe;
+  color: #1e40af;
+}

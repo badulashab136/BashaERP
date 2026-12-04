@@ -1,0 +1,645 @@
+/* PurchaseOrderPage — mirrors the shared Gemini design system */
+.si-page {
+  font-family: 'Inter', sans-serif;
+  min-height: 100%;
+  width: 100%;
+  min-width: 0; /* let this flex item shrink to the sidebar layout's width instead of growing
+                   to fit the line-items table's intrinsic width, which was pushing the whole
+                   page past the viewport and clipping it (the "too big / doesn't fit" issue) */
+  background: #f9fafb;
+  padding: 24px 28px 48px;
+  box-sizing: border-box;
+}
+
+/* Compact field layout — scoped to this page's edit view only, so Company/Supplier/
+   Stock Item masters keep their current (more spacious) shared card styling. */
+.si-edit-view .minimal-card { padding: 16px; }
+.si-edit-view .section-heading { margin-bottom: 10px; }
+.si-edit-view .field-group { gap: 10px 16px; }
+.si-edit-view .field-label { font-size: 11px; margin-bottom: 2px; }
+.si-edit-view .line-input,
+.si-edit-view .erp-dropdown-trigger { padding: 2px 0 4px 0; }
+
+/* Colored card header + inline label/value rows — Supplier details, PO info,
+   Delivery & terms. Scoped to this page only. */
+.si-edit-view .minimal-card.si-card-colored { padding: 0; overflow: hidden; }
+.si-edit-view .si-card-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #eff6ff;
+  color: #1e40af;
+  font-weight: 600;
+  font-size: 13px;
+  padding: 10px 16px;
+  border-bottom: 1px solid #dbeafe;
+}
+.si-edit-view .si-card-header i { font-size: 13px; width: 14px; text-align: center; }
+.si-edit-view .si-card-header-hint {
+  margin-left: auto;
+  font-weight: 400;
+  font-size: 11px;
+  color: #9ca3af;
+}
+.si-edit-view .si-card-body { padding: 14px 16px; }
+
+.si-edit-view .si-inline-rows { display: flex; flex-direction: column; }
+.si-edit-view .si-inline-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 7px 0;
+  border-bottom: 1px solid #f3f4f6;
+}
+.si-edit-view .si-inline-row:last-child { border-bottom: none; }
+.si-edit-view .si-inline-label {
+  width: 128px;
+  flex-shrink: 0;
+  font-size: 12.5px;
+  color: #6b7280;
+}
+.si-edit-view .si-inline-value { flex: 1; min-width: 0; }
+.si-edit-view .si-inline-value .line-input,
+.si-edit-view .si-inline-value .erp-dropdown-trigger {
+  border-bottom: none !important;
+  padding: 0;
+}
+
+/* Header */
+.si-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+}
+.si-title { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; color: #111827; }
+.si-subtitle { font-size: 13px; color: #6b7280; margin-top: 2px; }
+.si-header-actions { display: flex; align-items: center; gap: 10px; }
+
+.si-link-cancel {
+  background: none;
+  border: none;
+  padding: 0 4px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #6b7280;
+  cursor: pointer;
+}
+.si-link-cancel:hover { color: #374151; text-decoration: underline; }
+
+.si-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  font-family: 'Inter', sans-serif;
+  font-size: 12.5px;
+  font-weight: 600;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s, box-shadow 0.15s;
+}
+.si-pill-btn i { font-size: 11px; }
+
+.si-pill-outline {
+  background: #fff;
+  border: 1.5px solid #3b5bdb;
+  color: #3b5bdb;
+}
+.si-pill-outline:hover { background: #eef1fd; }
+
+.si-pill-confirm {
+  background: #16a34a;
+  border: 1.5px solid #16a34a;
+  color: #fff;
+  box-shadow: 0 1px 2px rgba(22, 163, 74, 0.25);
+}
+.si-pill-confirm:hover { background: #15803d; border-color: #15803d; }
+
+/* Toolbar */
+.si-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+.si-search-wrap { position: relative; flex: 1; min-width: 220px; }
+.si-search-icon {
+  position: absolute; left: 10px; top: 50%; transform: translateY(-50%);
+  color: #9ca3af; font-size: 13px; pointer-events: none;
+}
+.si-search {
+  width: 100%; box-sizing: border-box;
+  padding: 8px 12px 8px 32px;
+  border: 1px solid #e5e7eb; border-radius: 8px;
+  font-size: 13px; outline: none; background: #fff;
+}
+.si-search:focus { border-color: #3b5bdb; }
+.si-status-filter { min-width: 160px; }
+
+/* Table */
+.si-table-wrap {
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.si-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.si-table th {
+  text-align: left;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  color: #9ca3af;
+  background: #f9fafb;
+  padding: 10px 14px;
+  border-bottom: 1px solid #e5e7eb;
+}
+.si-table td { padding: 10px 14px; border-bottom: 1px solid #f3f4f6; color: #374151; }
+.si-table tr:last-child td { border-bottom: none; }
+.si-cell-strong { font-weight: 600; color: #111827; }
+.si-cell-muted { color: #9ca3af; }
+.si-row-actions { display: flex; gap: 6px; justify-content: flex-end; }
+.si-empty-row { text-align: center; color: #9ca3af; padding: 36px 0 !important; }
+
+.si-status-badge {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 3px 10px;
+  border-radius: 100px;
+}
+.si-status-draft            { background: #f3f4f6; color: #6b7280; }
+.si-status-pending-approval { background: #e0e7ff; color: #3730a3; }
+.si-status-approved         { background: #dbeafe; color: #1e40af; }
+.si-status-rejected         { background: #fee2e2; color: #991b1b; }
+.si-status-paid              { background: #d1fae5; color: #065f46; }
+.si-status-cancelled        { background: #fee2e2; color: #991b1b; }
+
+.si-action-btn {
+  width: 28px; height: 28px;
+  border: 1px solid #e5e7eb;
+  border-radius: 7px;
+  background: #fff;
+  color: #6b7280;
+  cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 11.5px;
+  transition: all .15s;
+}
+.si-action-btn:hover { background: #f3f4f6; color: #374151; }
+.si-action-btn.danger:hover { background: #fee2e2; color: #991b1b; border-color: #fca5a5; }
+
+.si-mode-toggle {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.si-mode-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid #e5e7eb;
+  background: #fff;
+  border-radius: 10px;
+  padding: 9px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #6b7280;
+  cursor: pointer;
+  font-family: inherit;
+}
+.si-mode-btn.active { background: #eef2ff; border-color: #c7d2fe; color: #4338ca; }
+
+/* Line items */
+.si-lines-table-wrap { margin-top: 12px; overflow-x: auto; }
+.si-lines-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.si-lines-table th {
+  text-align: left;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  color: #9ca3af;
+  padding: 8px 8px;
+  border-bottom: 1px solid #e5e7eb;
+}
+.si-lines-table td { padding: 6px 8px; border-bottom: 1px solid #f3f4f6; vertical-align: middle; }
+
+.si-mini-input {
+  width: 100%;
+  box-sizing: border-box;
+  border: none;
+  border-bottom: 1.5px solid #d1d5db;
+  padding: 6px 2px;
+  font-size: 13px;
+  color: #111827;
+  background: transparent;
+  outline: none;
+  text-align: right;
+}
+.si-mini-input:focus { border-bottom-color: #3b5bdb; }
+
+.si-totals {
+  margin-top: 16px;
+  margin-left: auto;
+  max-width: 280px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.si-totals-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  color: #374151;
+  padding: 4px 0;
+}
+.si-totals-grand {
+  border-top: 1px solid #e5e7eb;
+  margin-top: 4px;
+  padding-top: 10px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #111827;
+}
+
+/* Two-column card layout (PO info / Delivery, Notes / Summary) */
+.si-two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  min-width: 0;
+}
+.si-two-col > .minimal-card { min-width: 0; }
+@media (max-width: 760px) {
+  .si-two-col { grid-template-columns: 1fr; }
+}
+
+/* Asymmetric split: Supplier details (left, full height) beside PO info +
+   Delivery & terms stacked (right). Scoped to this page only. */
+.si-edit-view .si-split-layout {
+  display: grid;
+  grid-template-columns: 1.55fr 1fr;
+  gap: 16px;
+  align-items: stretch;
+  min-width: 0;
+}
+.si-edit-view .si-split-left { min-width: 0; display: flex; flex-direction: column; }
+.si-edit-view .si-split-right { min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+@media (max-width: 760px) {
+  .si-edit-view .si-split-layout { grid-template-columns: 1fr; }
+}
+
+.si-notes {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 90px;
+  resize: vertical;
+  border: none;
+  border-bottom: 1.5px solid #d1d5db;
+  padding: 6px 0;
+  font-family: 'Inter', sans-serif;
+  font-size: 13.5px;
+  color: #111827;
+  background: transparent;
+  outline: none;
+}
+.si-notes:focus { border-bottom-color: #3b5bdb; }
+
+/* Approval track */
+.si-approval-track {
+  display: flex;
+  align-items: flex-start;
+  gap: 0;
+}
+.si-approval-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: 1;
+  text-align: center;
+}
+.si-approval-dot {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #f3f4f6;
+  color: #9ca3af;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+}
+.si-approval-dot.active   { background: #e0e7ff; color: #3730a3; }
+.si-approval-dot.done     { background: #d1fae5; color: #065f46; }
+.si-approval-dot.rejected { background: #fee2e2; color: #991b1b; }
+.si-approval-label { font-size: 11.5px; font-weight: 500; color: #111827; margin-top: 6px; }
+.si-approval-sub { font-size: 10.5px; color: #9ca3af; }
+.si-approval-line {
+  flex: 1;
+  height: 2px;
+  background: #e5e7eb;
+  margin: 13px 0 0;
+}
+.si-approval-line.done { background: #d1fae5; }
+.si-approval-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid #e5e7eb;
+}
+
+/* Confirm overlay */
+.si-confirm-overlay {
+  position: fixed; inset: 0;
+  background: rgba(0,0,0,.4);
+  z-index: 500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.si-confirm-box {
+  background: #fff;
+  border-radius: 12px;
+  padding: 28px 32px;
+  min-width: 300px;
+  box-shadow: 0 20px 60px rgba(0,0,0,.2);
+}
+.si-confirm-title { font-size: 16px; font-weight: 600; color: #111827; margin-bottom: 8px; }
+.si-confirm-body { font-size: 13px; color: #6b7280; margin-bottom: 20px; }
+.si-confirm-actions { display: flex; justify-content: flex-end; gap: 10px; }
+.btn-danger {
+  padding: 8px 18px;
+  background: #dc2626;
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.btn-danger:hover { background: #b91c1c; }
+
+/* Toast */
+.si-toast {
+  position: fixed;
+  bottom: 28px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #111827;
+  color: #fff;
+  padding: 10px 22px;
+  border-radius: 100px;
+  font-size: 13px;
+  font-weight: 500;
+  z-index: 600;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+/* ═══════════════════════════════════════════════════════════
+   Print view — a dedicated A4 layout, built from the live PO
+   data. Hidden on screen; shown only in @media print, while the
+   editable screen (.si-edit-view) and toasts are hidden instead.
+═══════════════════════════════════════════════════════════ */
+.siprint-page { display: none; }
+
+.siprint-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  border-bottom: 2px solid #1e40af;
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+}
+.siprint-company h1 { color: #1e40af; font-size: 20px; font-weight: 700; letter-spacing: 0.5px; }
+.siprint-company p { color: #6b7280; font-size: 10px; line-height: 1.5; }
+.siprint-company .siprint-vat { font-weight: 600; color: #1f2937; }
+
+.siprint-doctitle { text-align: right; }
+.siprint-doctitle h2 { color: #1e40af; font-size: 18px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; }
+.siprint-ponumber { font-size: 13px; font-weight: 600; color: #1f2937; margin-top: 2px; }
+.siprint-status-badge {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 10px;
+  border-radius: 10px;
+  font-size: 9px;
+  font-weight: 600;
+  background: #e0f2fe;
+  color: #0284c7;
+}
+
+.siprint-info-grid {
+  display: grid;
+  grid-template-columns: 1.6fr 1fr;
+  grid-template-rows: auto auto;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.siprint-supplier-box { grid-row: 1 / 3; display: flex; flex-direction: column; }
+.siprint-poinfo-box { grid-column: 2; grid-row: 1; }
+.siprint-delivery-box { grid-column: 2; grid-row: 2; }
+
+.siprint-info-box {
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.siprint-box-header {
+  background: #eff6ff;
+  color: #1e40af;
+  padding: 4px 10px;
+  font-weight: 600;
+  font-size: 10px;
+  border-bottom: 1px solid #bfdbfe;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.siprint-box-body { padding: 8px 10px; flex-grow: 1; }
+
+.siprint-info-row { display: flex; margin-bottom: 4px; font-size: 10.5px; }
+.siprint-info-row:last-child { margin-bottom: 0; }
+.siprint-label { width: 100px; color: #6b7280; font-weight: 500; flex-shrink: 0; white-space: nowrap; }
+.siprint-value { font-weight: 500; color: #1f2937; }
+
+.siprint-items-section { margin-bottom: 12px; }
+.siprint-section-title {
+  background: #1e40af;
+  color: #fff;
+  padding: 5px 10px;
+  font-weight: 600;
+  font-size: 10.5px;
+  border-radius: 6px 6px 0 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.siprint-table { width: 100%; border-collapse: collapse; table-layout: fixed; border: 1px solid #e5e7eb; border-top: none; }
+.siprint-table th {
+  background: #f1f5f9;
+  color: #1e40af;
+  font-weight: 600;
+  padding: 5px 4px;
+  border-bottom: 1px solid #e5e7eb;
+  border-right: 1px solid #e5e7eb;
+  text-align: left;
+  font-size: 9px;
+  white-space: nowrap;
+}
+.siprint-table th:last-child, .siprint-table td:last-child { border-right: none; }
+.siprint-table td { padding: 4px; border-bottom: 1px solid #e5e7eb; border-right: 1px solid #e5e7eb; font-size: 10px; vertical-align: middle; }
+.siprint-table td.siprint-num, .siprint-table th.siprint-num { text-align: right; padding-right: 6px; }
+.siprint-table td.siprint-center, .siprint-table th.siprint-center { text-align: center; }
+.siprint-table td.siprint-desc { text-align: left; }
+.siprint-strong { font-weight: 600; }
+
+.siprint-bottom-grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 15px; margin-bottom: 12px; }
+.siprint-notes-box, .siprint-summary-box { border: 1px solid #e5e7eb; border-radius: 6px; overflow: hidden; }
+.siprint-notes-box .siprint-box-body { font-size: 10px; color: #1f2937; line-height: 1.5; min-height: 60px; }
+.siprint-summary-box .siprint-box-body { background: #eff6ff; }
+.siprint-summary-row { display: flex; justify-content: space-between; margin-bottom: 5px; font-size: 10.5px; }
+.siprint-summary-row span:first-child { color: #6b7280; }
+.siprint-summary-row span:last-child { font-weight: 600; }
+.siprint-summary-row.siprint-total {
+  border-top: 1px solid #e5e7eb;
+  padding-top: 5px;
+  margin-top: 5px;
+  font-size: 12px;
+  color: #1e40af;
+  font-weight: 700;
+}
+
+.siprint-signatures {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  margin-top: 20px;
+  padding-top: 15px;
+  border-top: 1px solid #e5e7eb;
+}
+.siprint-sig-block { flex: 1; text-align: center; }
+.siprint-sig-title { font-size: 10px; font-weight: 600; color: #1e40af; margin-bottom: 2px; }
+.siprint-sig-line { border-top: 1px solid #1f2937; margin-top: 30px; padding-top: 4px; font-size: 9px; color: #6b7280; font-weight: 500; }
+
+.siprint-footer {
+  margin-top: 15px;
+  padding-top: 8px;
+  border-top: 1px solid #e5e7eb;
+  display: flex;
+  justify-content: space-between;
+  font-size: 8.5px;
+  color: #6b7280;
+}
+
+@media print {
+  .si-edit-view, .si-toast { display: none !important; }
+  .si-page {
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #fff !important;
+    min-height: auto !important;
+    width: auto !important;
+  }
+  html, body { margin: 0 !important; padding: 0 !important; width: 210mm !important; }
+  .siprint-page {
+    display: block !important;
+    width: 186mm !important;   /* A4 (210mm) minus the 12mm @page margin on each side */
+    max-width: 186mm !important;
+    margin: 0 auto !important;
+    box-sizing: border-box;
+    font-size: 11px;
+    color: #1f2937;
+    padding: 0;
+  }
+  .siprint-page * { box-sizing: border-box; }
+  .siprint-table { table-layout: fixed; width: 100%; }
+  .siprint-box-header, .siprint-section-title, .siprint-table th, .siprint-status-badge {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  @page { size: A4 portrait; margin: 12mm; }
+}
+
+.si-warning-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  border-radius: 8px;
+  padding: 10px 14px;
+  margin: 0 0 16px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.si-credit-readout {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #111827;
+  padding: 7px 0;
+}
+.si-credit-readout.si-credit-over { color: #dc2626; }
+.si-credit-muted { font-weight: 400; color: #9ca3af; }
+.si-credit-hint { font-size: 11px; font-weight: 400; color: #9ca3af; }
+
+.si-warning-banner.si-credit-override {
+  flex-direction: column;
+  align-items: stretch;
+}
+.si-warning-banner i {
+  color: #d97706;
+  font-size: 14px;
+  flex-shrink: 0;
+}
+
+/* Linked documents (Credit Notes raised against this Sales Invoice) */
+.si-linked-docs {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 20px;
+}
+.si-linked-col-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #374151;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 10px;
+}
+.si-linked-empty {
+  font-size: 12.5px;
+  color: #9ca3af;
+  padding: 6px 0;
+}
+.si-linked-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 1px solid #f3f4f6;
+  border-radius: 6px;
+  margin-bottom: 6px;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.si-linked-row:hover { background: #f9fafb; }
+.si-linked-number { font-weight: 600; color: #1f2937; font-size: 13px; }
+.si-linked-date { color: #6b7280; font-size: 12px; flex: 1; }

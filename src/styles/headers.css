@@ -1,0 +1,70 @@
+/* One header style for the whole app, taken from the credit control bar:
+   Inter, 14px, bold, blue text on a light blue background with a thin border.
+   Loaded last in main.tsx so it wins over the older screen styles. The !important flags are needed
+   because several screen stylesheets set the same properties with higher specificity. */
+
+.table-toolbar,
+.card-header,
+.page-title {
+  font-family: Inter, system-ui, sans-serif !important;
+  font-weight: 700 !important;
+  color: #1e40af !important;
+  background: #eff6ff !important;
+  border: 0.5px solid #bfdbfe !important;
+  border-radius: 8px !important;
+  line-height: 1.3 !important;
+}
+
+.table-toolbar h3,
+.card-header h3,
+.card-header h2,
+.page-title {
+  font-family: Inter, system-ui, sans-serif !important;
+  font-weight: 700 !important;
+  color: #1e40af !important;
+  margin: 0 !important;
+}
+
+.table-toolbar h3 .fa-icon,
+.card-header .fa-icon {
+  color: #1e40af !important;
+}
+
+/* Page titles sit in the page header, without a bar around them */
+.title h1 {
+  font-family: Inter, system-ui, sans-serif !important;
+  font-weight: 700 !important;
+  color: #1e40af !important;
+}
+
+/* Item bars with action buttons (Transfer Items, Sales Items and the other order screens):
+   dark blue bar at the reference height, with 22px buttons that sit inside it. */
+.so-items-head {
+  background: #1e40af !important;
+  color: #ffffff !important;
+  height: 30px !important;
+  min-height: 30px !important;
+  padding: 0 10px !important;
+  border: none !important;
+  border-radius: 8px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  box-sizing: border-box !important;
+}
+
+.so-items-head h3 {
+  color: #ffffff !important;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  margin: 0 !important;
+  line-height: 1 !important;
+}
+
+.so-items-btns .so-btn {
+  height: 22px !important;
+  padding: 0 9px !important;
+  font-size: 11px !important;
+  line-height: 1 !important;
+  border-radius: 6px !important;
+}

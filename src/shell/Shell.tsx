@@ -1,0 +1,368 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { useAuth } from '../auth/AuthProvider';
+import { useCompany } from '../company/CompanyContext';
+import { canSeeScreen, roleLabel } from '../lib/permissions';
+import './sidebar.css';
+
+// ── Screen registry ────────────────────────────────────────────────────────────
+interface ScreenMeta {
+  mod: string;
+  title: string;
+  ar: string;
+  icon: string;
+  prefix: string;
+  impact: string;
+  desc: string;
+  to?: string; // route to push when clicked
+}
+
+const SCREENS: Record<string, ScreenMeta> = {
+  company:   { mod: 'Masters', title: 'Company Profile',    ar: 'بيانات المنشأة',  icon: 'fa-building',      prefix: 'CMP-', impact: 'Master Setup', desc: 'Configure legal entity name (EN/AR), 15-digit VAT, CR, branches, bank IBANs, numbering series, and A4 letterhead.', to: '/company' },
+  customer:  { mod: 'Masters', title: 'Customers',          ar: 'العملاء',          icon: 'fa-users',         prefix: 'CUS-', impact: 'Master Setup', desc: 'Manage customer profiles, ZATCA fields, credit control, insurance, delivery addresses, and documents.',           to: '/customer' },
+  supplier:  { mod: 'Masters', title: 'Suppliers',           ar: 'الموردون',         icon: 'fa-industry',      prefix: 'SUP-', impact: 'Master Setup', desc: 'Manage supplier profiles, VAT/CR, payment terms, bank IBANs, procurement controls, and vendor group lookups.', to: '/supplier' },
+  stockitem:    { mod: 'Masters', title: 'Stock Items',        ar: 'الأصناف',          icon: 'fa-boxes',         prefix: 'ITM-', impact: 'Master Setup', desc: 'Manage stock items with ZATCA VAT classification, batch tracking, costing methods, pricing tiers, and godown-wise opening stock.', to: '/stockitem' },
+  accounts:  { mod: 'Masters', title: 'Chart of Accounts',  ar: 'دليل الحسابات',   icon: 'fa-book',          prefix: 'COA-', impact: 'Master Setup', desc: 'Ledger master — name, group, account type, parent hierarchy, opening balance.', to: '/accounts' },
+  vatreturn: { mod: 'Accounting', title: 'VAT Return', ar: 'إقرار ضريبة القيمة المضافة', icon: 'fa-percent', prefix: 'VAT-', impact: 'Report', desc: 'Output VAT from Approved/Paid Sales Invoices and Credit Notes, Input VAT from Approved/Paid Purchase Invoices, grouped by rate for a chosen period.', to: '/vat-return' },
+  arapaging: { mod: 'Accounting', title: 'AR/AP Aging', ar: 'أعمار الذمم', icon: 'fa-hourglass-half', prefix: 'AGE-', impact: 'Report', desc: 'Outstanding Approved Sales/Purchase Invoices per customer/supplier, bucketed by days overdue against the due date.', to: '/ar-ap-aging' },
+  purchaseorder: { mod: 'Purchasing', title: 'Purchase Orders', ar: 'أوامر الشراء', icon: 'fa-cart-shopping', prefix: 'PO-', impact: 'Transaction', desc: 'Issue purchase orders to suppliers with line items from Stock Items, linked to a receiving warehouse, with VAT totals.', to: '/purchase-order' },
+  goodsintransit: { mod: 'Purchasing', title: 'Goods In Transit', ar: 'البضائع قيد النقل', icon: 'fa-ship', prefix: 'GIT-', impact: 'Transaction', desc: 'Track a shipment from supplier order confirmation through loading and transit to arrival, against an Approved purchase order — visibility only, never affects Stock on Hand until a GRN is raised.', to: '/goods-in-transit' },
+  grn:           { mod: 'Purchasing', title: 'Goods Receipt Notes', ar: 'إشعارات استلام البضائع', icon: 'fa-dolly', prefix: 'GRN-', impact: 'Transaction', desc: 'Record goods received against an Approved purchase order, tracking ordered vs received quantities per line.', to: '/grn' },
+  purchaseinvoice: { mod: 'Purchasing', title: 'Purchase Invoices', ar: 'فواتير الشراء', icon: 'fa-file-invoice-dollar', prefix: 'PINV-', impact: 'Transaction', desc: "Record the supplier's bill against a purchase order, with VAT totals, due date, and approval.", to: '/purchase-invoice' },
+  stockonhand: { mod: 'Inventory', title: 'Stock on Hand', ar: 'المخزون المتاح', icon: 'fa-warehouse', prefix: 'SOH-', impact: 'Inventory View', desc: 'Opening stock plus everything received via GRN, per item — with low-stock flags against each item\'s reorder level.', to: '/stock-on-hand' },
+  stockposition: { mod: 'Inventory', title: 'Stock Position', ar: 'وضع المخزون', icon: 'fa-chart-pie', prefix: 'SPS-', impact: 'Inventory View', desc: 'Closing Stock, In Transit and Back Order side by side per item, with a simple total of the three.', to: '/stock-position' },
+  stockadjustment: { mod: 'Inventory', title: 'Stock Adjustments', ar: 'تسويات المخزون', icon: 'fa-sliders', prefix: 'SADJ-', impact: 'Transaction', desc: 'Manual quantity corrections and warehouse-to-warehouse transfers, with approver and reason, feeding into Stock on Hand.', to: '/stock-adjustment' },
+  salesorder: { mod: 'Sales', title: 'Sales Orders', ar: 'أوامر البيع', icon: 'fa-file-signature', prefix: 'SO-', impact: 'Transaction', desc: 'Issue sales orders to customers with line items from Stock Items, a credit-limit check against the customer, and approval.', to: '/sales-order' },
+  deliverynote: { mod: 'Sales', title: 'Delivery Notes', ar: 'إشعارات التسليم', icon: 'fa-truck-ramp-box', prefix: 'DN-', impact: 'Transaction', desc: 'Record goods delivered against an Approved sales order, tracking ordered vs delivered quantities per line, with approval and cancellation.', to: '/delivery-note' },
+  salesinvoice: { mod: 'Sales', title: 'Sales Invoices', ar: 'فواتير المبيعات', icon: 'fa-file-invoice-dollar', prefix: 'SINV-', impact: 'Transaction', desc: "Bill the customer directly from a sales order or from a specific delivery note's delivered quantities, with VAT totals, due date, and approval.", to: '/sales-invoice' },
+  creditnote: { mod: 'Sales', title: 'Credit Notes', ar: 'إشعارات دائنة', icon: 'fa-rotate-left', prefix: 'CN-', impact: 'Transaction', desc: 'Credit a customer against an approved or paid sales invoice for returns, damaged goods, or pricing adjustments, with optional per-line restock and approval.', to: '/credit-note' },
+  dispatch: { mod: 'Sales', title: 'Dispatch Report', ar: 'تقرير التوزيع', icon: 'fa-truck-fast', prefix: 'DISP-', impact: 'Transaction', desc: 'Created automatically when a Delivery Note is Approved. Warehouse manager assigns a driver; driver updates Loaded, On the Way, Delivered or Rejected — forward-only, with a timestamped notes log.', to: '/dispatch' },
+  driverperformance: { mod: 'Sales', title: 'Driver Performance', ar: 'أداء السائقين', icon: 'fa-chart-line', prefix: 'DPF-', impact: 'Report', desc: 'Per-driver metrics derived from Dispatch records — delivered/rejected counts, rejection rate, average assigned-to-delivered time, and late count.', to: '/driver-performance' },
+  driverapp: { mod: 'Sales', title: 'Driver App', ar: 'تطبيق السائق', icon: 'fa-mobile-screen', prefix: 'DAPP-', impact: 'Mobile View', desc: "A driver's own phone-friendly view of their assigned dispatches, with one-tap status updates — no separate login, just a remembered name.", to: '/driver-app' },
+  driver: { mod: 'Sales', title: 'Drivers', ar: 'السائقون', icon: 'fa-id-card', prefix: 'DRV-', impact: 'Master', desc: 'Driver master used when assigning a Dispatch.', to: '/driver' },
+  customerstatement: { mod: 'Sales', title: 'Customer Statement', ar: 'كشف حساب العميل', icon: 'fa-file-lines', prefix: 'STMT-', impact: 'Report', desc: 'One customer’s Approved Sales Invoices and Credit Notes in date order, with a running balance.', to: '/customer-statement' },
+  pricelist: { mod: 'Sales', title: 'Price List', ar: 'قائمة الأسعار', icon: 'fa-tags', prefix: 'PL-', impact: 'Report', desc: 'Every stock item’s Retail, Wholesale and VIP selling prices, side by side — no cost shown.', to: '/price-list' },
+  orgchart:  { mod: 'People',  title: 'Organization Chart',  ar: 'الهيكل التنظيمي',         icon: 'fa-sitemap',   prefix: 'ORG-', impact: 'HR View',    desc: 'Full org chart — reporting hierarchy, department filter, zoom/pan canvas, and CSV export.', to: '/orgchart' },
+  chat:      { mod: 'People',  title: 'Internal Chat',       ar: 'الدردشة الداخلية',        icon: 'fa-comments',  prefix: 'CHAT-', impact: 'Communication', desc: 'Message other people in the company directly, or post to the company-wide broadcast channel — live, backed by the database.', to: '/chat' },
+  team:      { mod: 'Admin',   title: 'Team & Roles',        ar: 'الفريق والأدوار',          icon: 'fa-user-shield', prefix: 'TEAM-', impact: 'Admin', desc: 'Add team members by email and set their role — Admin, General Manager, Sales Manager, Salesman, Purchasing, Inventory, Accountant, Driver, or Viewer.', to: '/team' },
+};
+
+// ── Sidebar groups ─────────────────────────────────────────────────────────────
+// A group is a top-level, collapsible sidebar section (Masters, Sales, …). Most
+// groups are one flat list of screens (a single unlabeled section); a long
+// group like Sales is split into a few labeled sub-sections so it doesn't read
+// as one undifferentiated wall of links once expanded.
+interface SbItem { key: string; title: string; icon: string }
+interface SbSection { label?: string; items: SbItem[] }
+interface SbGroup {
+  key: string;
+  label: string;
+  icon: string;
+  sections: SbSection[];
+}
+
+const GROUPS: SbGroup[] = [
+  {
+    key: 'masters', label: 'Masters', icon: 'fa-database',
+    sections: [{ items: [
+      { key: 'company',   title: 'Company Profile',   icon: 'fa-building'       },
+      { key: 'customer',  title: 'Customers',          icon: 'fa-users'          },
+      { key: 'supplier',  title: 'Suppliers',           icon: 'fa-industry'       },
+      { key: 'stockitem',    title: 'Stock Items',        icon: 'fa-boxes'          },
+      { key: 'accounts',     title: 'Chart of Accounts',  icon: 'fa-book'           },
+    ] }],
+  },
+  {
+    key: 'accounting', label: 'Accounting', icon: 'fa-percent',
+    sections: [{ items: [
+      { key: 'vatreturn', title: 'VAT Return', icon: 'fa-percent' },
+      { key: 'arapaging', title: 'AR/AP Aging', icon: 'fa-hourglass-half' },
+    ] }],
+  },
+  {
+    key: 'purchasing', label: 'Purchasing', icon: 'fa-cart-shopping',
+    sections: [{ items: [
+      { key: 'purchaseorder', title: 'Purchase Orders', icon: 'fa-cart-shopping' },
+      { key: 'goodsintransit', title: 'Goods In Transit', icon: 'fa-ship' },
+      { key: 'grn', title: 'Goods Receipt Notes', icon: 'fa-dolly' },
+      { key: 'purchaseinvoice', title: 'Purchase Invoices', icon: 'fa-file-invoice-dollar' },
+    ] }],
+  },
+  {
+    key: 'inventory', label: 'Inventory', icon: 'fa-warehouse',
+    sections: [{ items: [
+      { key: 'stockonhand', title: 'Stock on Hand', icon: 'fa-warehouse' },
+      { key: 'stockposition', title: 'Stock Position', icon: 'fa-chart-pie' },
+      { key: 'stockadjustment', title: 'Stock Adjustments', icon: 'fa-sliders' },
+    ] }],
+  },
+  {
+    key: 'sales', label: 'Sales', icon: 'fa-file-signature',
+    sections: [
+      { label: 'Transactions', items: [
+        { key: 'salesorder', title: 'Sales Orders', icon: 'fa-file-signature' },
+        { key: 'deliverynote', title: 'Delivery Notes', icon: 'fa-truck-ramp-box' },
+        { key: 'salesinvoice', title: 'Sales Invoices', icon: 'fa-file-invoice-dollar' },
+        { key: 'creditnote', title: 'Credit Notes', icon: 'fa-rotate-left' },
+      ] },
+      { label: 'Dispatch & Drivers', items: [
+        { key: 'dispatch', title: 'Dispatch Report', icon: 'fa-truck-fast' },
+        { key: 'driverperformance', title: 'Driver Performance', icon: 'fa-chart-line' },
+        { key: 'driverapp', title: 'Driver App', icon: 'fa-mobile-screen' },
+        { key: 'driver', title: 'Drivers', icon: 'fa-id-card' },
+      ] },
+      { label: 'Reports', items: [
+        { key: 'customerstatement', title: 'Customer Statement', icon: 'fa-file-lines' },
+        { key: 'pricelist', title: 'Price List', icon: 'fa-tags' },
+      ] },
+    ],
+  },
+  {
+    key: 'people', label: 'People', icon: 'fa-users',
+    sections: [{ items: [
+      { key: 'orgchart', title: 'Organization Chart', icon: 'fa-sitemap' },
+      { key: 'chat', title: 'Internal Chat', icon: 'fa-comments' },
+    ] }],
+  },
+  {
+    key: 'admin', label: 'Admin', icon: 'fa-user-shield',
+    sections: [{ items: [
+      { key: 'team', title: 'Team & Roles', icon: 'fa-user-shield' },
+    ] }],
+  },
+];
+
+function todayStr() {
+  const d = new Date();
+  return `${String(d.getDate()).padStart(2,'0')}-${String(d.getMonth()+1).padStart(2,'0')}-${d.getFullYear()}`;
+}
+
+// ── Shell ──────────────────────────────────────────────────────────────────────
+export function Shell() {
+  const { session } = useAuth();
+  const { company } = useCompany();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const myRole = company?.role ?? null;
+
+  const [mini,       setMini]       = useState(false);
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ masters: true });
+  const [accordion,  setAccordion]  = useState(true);
+  const [filter,     setFilter]     = useState('');
+
+  // Nav groups filtered to what this role may see — a section with no visible
+  // items is dropped, and a group left with no sections is dropped entirely.
+  const visibleGroups = GROUPS
+    .map((g) => ({
+      ...g,
+      sections: g.sections
+        .map((s) => ({ ...s, items: s.items.filter((it) => canSeeScreen(myRole, it.key)) }))
+        .filter((s) => s.items.length > 0),
+    }))
+    .filter((g) => g.sections.length > 0);
+
+  // Last sync
+  const [lastSync, setLastSync]   = useState<Date>(new Date());
+  const [syncing,  setSyncing]    = useState(false);
+  const [syncAge,  setSyncAge]    = useState('just now');
+
+  const refreshSyncAge = useCallback(() => {
+    const diff = Math.floor((Date.now() - lastSync.getTime()) / 1000);
+    if (diff < 60)       setSyncAge('just now');
+    else if (diff < 3600) setSyncAge(`${Math.floor(diff / 60)}m ago`);
+    else                  setSyncAge(`${Math.floor(diff / 3600)}h ago`);
+  }, [lastSync]);
+
+  useEffect(() => {
+    refreshSyncAge();
+    const t = setInterval(refreshSyncAge, 30_000);
+    return () => clearInterval(t);
+  }, [refreshSyncAge]);
+
+  async function handleSync() {
+    setSyncing(true);
+    // Trigger a page-level reload of data by dispatching a custom event
+    window.dispatchEvent(new CustomEvent('erp:sync'));
+    await new Promise(r => setTimeout(r, 800));
+    setLastSync(new Date());
+    setSyncing(false);
+  }
+  const filterRef = useRef<HTMLInputElement>(null);
+
+  // expose current role name on <body> so child pages can read it
+  const roleName = roleLabel(myRole);
+  document.body.dataset.erpRole = myRole ?? '';
+
+  // keep drivers on their screen
+  if (myRole === 'driver' && !pathname.startsWith('/driver')) {
+    return <Navigate to="/driver/deliveries" replace />;
+  }
+
+  // Block direct navigation to a screen this role isn't allowed to see —
+  // the nav already hides it, but the route itself must refuse it too.
+  const currentScreenKey = Object.keys(SCREENS).find((k) => SCREENS[k].to === pathname);
+  if (myRole !== 'driver' && currentScreenKey && !canSeeScreen(myRole, currentScreenKey)) {
+    const firstAllowed = visibleGroups[0]?.sections[0]?.items[0]?.key;
+    const fallbackTo = firstAllowed ? SCREENS[firstAllowed]?.to : undefined;
+    return <Navigate to={fallbackTo ?? '/company'} replace />;
+  }
+
+  // Whichever group holds the screen we're currently on should always be open —
+  // otherwise navigating straight to a URL (or a page refresh) could land you
+  // on a screen whose own group is collapsed in the sidebar.
+  useEffect(() => {
+    if (!currentScreenKey) return;
+    const owner = visibleGroups.find((g) => g.sections.some((s) => s.items.some((it) => it.key === currentScreenKey)));
+    if (owner && !openGroups[owner.key]) {
+      setOpenGroups((prev) => (accordion ? { [owner.key]: true } : { ...prev, [owner.key]: true }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentScreenKey]);
+
+  function toggleGroup(key: string) {
+    setOpenGroups((prev) => {
+      const nowOpen = !prev[key];
+      if (accordion && nowOpen) return { [key]: true }; // opening one closes the rest
+      return { ...prev, [key]: nowOpen };
+    });
+  }
+
+  function toggleAllGroups() {
+    const anyOpen = visibleGroups.some(g => openGroups[g.key]);
+    const next: Record<string, boolean> = {};
+    visibleGroups.forEach(g => { next[g.key] = !anyOpen; });
+    setOpenGroups(next);
+  }
+
+  function openScreen(key: string) {
+    const s = SCREENS[key];
+    if (s?.to) navigate(s.to);
+  }
+
+  const q = filter.toLowerCase();
+
+  return (
+    <div className="erp-shell">
+      {/* ── Sidebar ── */}
+      <aside className={`sb${mini ? ' mini' : ''}`} id="sb">
+        <div>
+          {/* Top bar */}
+          <div className="sb-top">
+            <div className="sb-brand">
+              <i className="fas fa-layer-group"></i>
+              <span>KSA ERP</span>
+            </div>
+            <div className="sb-top-actions">
+              {!mini && (
+                <button className="sb-btn" title="Collapse / Expand All" onClick={toggleAllGroups}>
+                  <i className="fas fa-compress-alt"></i>
+                </button>
+              )}
+              <button className="sb-btn" title="Toggle Narrow Rail" onClick={() => setMini(m => !m)}>
+                <i className="fas fa-bars"></i>
+              </button>
+            </div>
+          </div>
+
+          {/* Search + accordion toggle */}
+          {!mini && (
+            <div className="sb-controls">
+              <div className="sb-search-box">
+                <i className="fas fa-search"></i>
+                <input
+                  ref={filterRef}
+                  type="text"
+                  placeholder="Search screen..."
+                  value={filter}
+                  onChange={e => setFilter(e.target.value)}
+                />
+              </div>
+              <div className="sb-mode-row">
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={accordion}
+                    onChange={e => setAccordion(e.target.checked)}
+                  />
+                  Auto-collapse others
+                </label>
+              </div>
+            </div>
+          )}
+
+          {/* Groups */}
+          <nav className="sb-menu">
+            {visibleGroups.map(group => {
+              // While searching, a group auto-expands to show only its matches,
+              // regardless of its collapsed/expanded state.
+              const sections = group.sections
+                .map((s) => ({ ...s, items: s.items.filter((it) => !q || it.title.toLowerCase().includes(q)) }))
+                .filter((s) => s.items.length > 0);
+              if (q && sections.length === 0) return null;
+              const isOpen = q ? true : !!openGroups[group.key];
+              return (
+                <div key={group.key} className={`sb-group${isOpen ? ' open' : ''}`}>
+                  <div className="sb-group-hdr" onClick={() => toggleGroup(group.key)}>
+                    <span>{group.label}</span>
+                    <i className={`fas fa-chevron-${isOpen ? 'down' : 'right'} sb-group-caret`} />
+                  </div>
+                  {isOpen && (
+                    <div className="sb-sections">
+                      {sections.map((section, i) => (
+                        <div key={section.label ?? i} className="sb-section">
+                          {section.label && <div className="sb-section-hdr">{section.label}</div>}
+                          <div className="sb-list">
+                            {section.items.map(item => (
+                              <div
+                                key={item.key}
+                                className={`sb-link${currentScreenKey === item.key ? ' active' : ''}`}
+                                onClick={() => openScreen(item.key)}
+                              >
+                                {item.title}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Footer: role + user + date */}
+        <div className="sb-foot">
+          {/* Sync row */}
+          <div className="sb-sync-row">
+            <span className="sb-sync-label">
+              <i className="fas fa-circle sb-sync-dot"></i>
+              Last sync: {syncAge}
+            </span>
+            <button
+              className={`sb-sync-btn${syncing ? ' spinning' : ''}`}
+              onClick={handleSync}
+              title="Sync now"
+              disabled={syncing}
+            >
+              <i className="fas fa-rotate-right"></i>
+            </button>
+          </div>
+          <div className="sb-role-box">
+            <span className="sb-role-badge">{roleName}</span>
+          </div>
+          <div className="sb-meta-line">
+            <span title={session?.user.email ?? ''}>{session?.user.email ?? ''}</span>
+            <strong>{todayStr()}</strong>
+          </div>
+        </div>
+      </aside>
+
+      {/* ── Main content ── */}
+      <main className="sb-main">
+        <Outlet />
+      </main>
+    </div>
+  );
+}

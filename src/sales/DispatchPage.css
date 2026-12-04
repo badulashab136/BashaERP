@@ -1,0 +1,608 @@
+/* PurchaseOrderPage — mirrors the shared Gemini design system */
+.disp-page {
+  font-family: 'Inter', sans-serif;
+  min-height: 100%;
+  width: 100%;
+  min-width: 0; /* let this flex item shrink to the sidebar layout's width instead of growing
+                   to fit the line-items table's intrinsic width, which was pushing the whole
+                   page past the viewport and clipping it (the "too big / doesn't fit" issue) */
+  background: #f9fafb;
+  padding: 24px 28px 48px;
+  box-sizing: border-box;
+}
+
+/* Compact field layout — scoped to this page's edit view only, so Company/Supplier/
+   Stock Item masters keep their current (more spacious) shared card styling. */
+.disp-edit-view .minimal-card { padding: 16px; }
+.disp-edit-view .section-heading { margin-bottom: 10px; }
+.disp-edit-view .field-group { gap: 10px 16px; }
+.disp-edit-view .field-label { font-size: 11px; margin-bottom: 2px; }
+.disp-edit-view .line-input,
+.disp-edit-view .erp-dropdown-trigger { padding: 2px 0 4px 0; }
+
+/* Colored card header + inline label/value rows — Supplier details, PO info,
+   Delivery & terms. Scoped to this page only. */
+.disp-edit-view .minimal-card.disp-card-colored { padding: 0; overflow: hidden; }
+.disp-edit-view .disp-card-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #eff6ff;
+  color: #1e40af;
+  font-weight: 600;
+  font-size: 13px;
+  padding: 10px 16px;
+  border-bottom: 1px solid #dbeafe;
+}
+.disp-edit-view .disp-card-header i { font-size: 13px; width: 14px; text-align: center; }
+.disp-edit-view .disp-card-header-hint {
+  margin-left: auto;
+  font-weight: 400;
+  font-size: 11px;
+  color: #9ca3af;
+}
+.disp-edit-view .disp-card-body { padding: 14px 16px; }
+
+.disp-edit-view .disp-inline-rows { display: flex; flex-direction: column; }
+.disp-edit-view .disp-inline-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 7px 0;
+  border-bottom: 1px solid #f3f4f6;
+}
+.disp-edit-view .disp-inline-row:last-child { border-bottom: none; }
+.disp-edit-view .disp-inline-label {
+  width: 128px;
+  flex-shrink: 0;
+  font-size: 12.5px;
+  color: #6b7280;
+}
+.disp-edit-view .disp-inline-value { flex: 1; min-width: 0; }
+.disp-edit-view .disp-inline-value .line-input,
+.disp-edit-view .disp-inline-value .erp-dropdown-trigger {
+  border-bottom: none !important;
+  padding: 0;
+}
+.disp-edit-view .disp-inline-value-row { display: flex; align-items: center; gap: 8px; }
+.disp-edit-view .disp-inline-value-row .line-input { flex: 1; }
+.disp-mini-btn {
+  flex-shrink: 0;
+  border: 1.5px solid #3b5bdb;
+  background: #fff;
+  color: #3b5bdb;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.disp-mini-btn:hover { background: #eef1fd; }
+
+/* Late flag */
+.disp-row-late td { background: #fff7ed; }
+.disp-late-badge {
+  display: inline-block;
+  margin-left: 6px;
+  background: #ffedd5;
+  color: #9a3412;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 10px;
+  vertical-align: middle;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.disp-late-badge-lg { font-size: 11px; padding: 3px 10px; }
+
+/* Header */
+.disp-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+}
+.disp-title { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; color: #111827; }
+.disp-subtitle { font-size: 13px; color: #6b7280; margin-top: 2px; }
+.disp-header-actions { display: flex; align-items: center; gap: 10px; }
+
+.disp-link-cancel {
+  background: none;
+  border: none;
+  padding: 0 4px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #6b7280;
+  cursor: pointer;
+}
+.disp-link-cancel:hover { color: #374151; text-decoration: underline; }
+
+.disp-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  font-family: 'Inter', sans-serif;
+  font-size: 12.5px;
+  font-weight: 600;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s, box-shadow 0.15s;
+}
+.disp-pill-btn i { font-size: 11px; }
+
+.disp-pill-outline {
+  background: #fff;
+  border: 1.5px solid #3b5bdb;
+  color: #3b5bdb;
+}
+.disp-pill-outline:hover { background: #eef1fd; }
+
+.disp-pill-confirm {
+  background: #16a34a;
+  border: 1.5px solid #16a34a;
+  color: #fff;
+  box-shadow: 0 1px 2px rgba(22, 163, 74, 0.25);
+}
+.disp-pill-confirm:hover { background: #15803d; border-color: #15803d; }
+
+/* Toolbar */
+.disp-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+.disp-search-wrap { position: relative; flex: 1; min-width: 220px; }
+.disp-search-icon {
+  position: absolute; left: 10px; top: 50%; transform: translateY(-50%);
+  color: #9ca3af; font-size: 13px; pointer-events: none;
+}
+.disp-search {
+  width: 100%; box-sizing: border-box;
+  padding: 8px 12px 8px 32px;
+  border: 1px solid #e5e7eb; border-radius: 8px;
+  font-size: 13px; outline: none; background: #fff;
+}
+.disp-search:focus { border-color: #3b5bdb; }
+.disp-status-filter { min-width: 160px; }
+
+/* Table */
+.disp-table-wrap {
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.disp-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.disp-table th {
+  text-align: left;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  color: #9ca3af;
+  background: #f9fafb;
+  padding: 10px 14px;
+  border-bottom: 1px solid #e5e7eb;
+}
+.disp-table td { padding: 10px 14px; border-bottom: 1px solid #f3f4f6; color: #374151; }
+.disp-table tr:last-child td { border-bottom: none; }
+.disp-cell-strong { font-weight: 600; color: #111827; }
+.disp-cell-muted { color: #9ca3af; }
+.disp-row-actions { display: flex; gap: 6px; justify-content: flex-end; }
+.disp-empty-row { text-align: center; color: #9ca3af; padding: 36px 0 !important; }
+
+.disp-status-badge {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 3px 10px;
+  border-radius: 100px;
+}
+.disp-status-pending-assignment { background: #f3f4f6; color: #6b7280; }
+.disp-status-assigned          { background: #e0e7ff; color: #3730a3; }
+.disp-status-loaded            { background: #fef3c7; color: #92400e; }
+.disp-status-on-the-way        { background: #cffafe; color: #155e75; }
+.disp-status-delivered         { background: #d1fae5; color: #065f46; }
+.disp-status-rejected          { background: #fee2e2; color: #991b1b; }
+
+.disp-action-btn {
+  width: 28px; height: 28px;
+  border: 1px solid #e5e7eb;
+  border-radius: 7px;
+  background: #fff;
+  color: #6b7280;
+  cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 11.5px;
+  transition: all .15s;
+}
+.disp-action-btn:hover { background: #f3f4f6; color: #374151; }
+.disp-action-btn.danger:hover { background: #fee2e2; color: #991b1b; border-color: #fca5a5; }
+
+/* Line items */
+.disp-lines-table-wrap { margin-top: 12px; overflow-x: auto; }
+.disp-lines-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.disp-lines-table th {
+  text-align: left;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  color: #9ca3af;
+  padding: 8px 8px;
+  border-bottom: 1px solid #e5e7eb;
+}
+.disp-lines-table td { padding: 6px 8px; border-bottom: 1px solid #f3f4f6; vertical-align: middle; }
+
+.disp-mini-input {
+  width: 100%;
+  box-sizing: border-box;
+  border: none;
+  border-bottom: 1.5px solid #d1d5db;
+  padding: 6px 2px;
+  font-size: 13px;
+  color: #111827;
+  background: transparent;
+  outline: none;
+  text-align: right;
+}
+.disp-mini-input:focus { border-bottom-color: #3b5bdb; }
+
+.disp-totals {
+  margin-top: 16px;
+  margin-left: auto;
+  max-width: 280px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.disp-totals-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  color: #374151;
+  padding: 4px 0;
+}
+.disp-totals-grand {
+  border-top: 1px solid #e5e7eb;
+  margin-top: 4px;
+  padding-top: 10px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #111827;
+}
+
+/* Two-column card layout (PO info / Delivery, Notes / Summary) */
+.disp-two-col {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  min-width: 0;
+}
+.disp-two-col > .minimal-card { min-width: 0; }
+@media (max-width: 760px) {
+  .disp-two-col { grid-template-columns: 1fr; }
+}
+
+/* Asymmetric split: Supplier details (left, full height) beside PO info +
+   Delivery & terms stacked (right). Scoped to this page only. */
+.disp-edit-view .disp-split-layout {
+  display: grid;
+  grid-template-columns: 1.55fr 1fr;
+  gap: 16px;
+  align-items: stretch;
+  min-width: 0;
+}
+.disp-edit-view .disp-split-left { min-width: 0; display: flex; flex-direction: column; }
+.disp-edit-view .disp-split-right { min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+@media (max-width: 760px) {
+  .disp-edit-view .disp-split-layout { grid-template-columns: 1fr; }
+}
+
+.disp-notes {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 90px;
+  resize: vertical;
+  border: none;
+  border-bottom: 1.5px solid #d1d5db;
+  padding: 6px 0;
+  font-family: 'Inter', sans-serif;
+  font-size: 13.5px;
+  color: #111827;
+  background: transparent;
+  outline: none;
+}
+.disp-notes:focus { border-bottom-color: #3b5bdb; }
+
+.disp-pill-danger {
+  background: #fff;
+  border: 1.5px solid #dc2626;
+  color: #dc2626;
+}
+.disp-pill-danger:hover { background: #fef2f2; }
+
+.disp-assign-actions, .disp-stage-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid #e5e7eb;
+  flex-wrap: wrap;
+}
+
+.disp-reject-box { width: 100%; margin-top: 4px; }
+.disp-reject-notes {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 70px;
+  resize: vertical;
+  border: 1.5px solid #fca5a5;
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-family: 'Inter', sans-serif;
+  font-size: 13px;
+  color: #111827;
+  background: #fff;
+  outline: none;
+}
+.disp-reject-notes:focus { border-color: #dc2626; }
+.disp-reject-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 10px; }
+
+.disp-terminal-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.disp-terminal-delivered { background: #f0fdf4; border: 1px solid #bbf7d0; color: #065f46; }
+.disp-terminal-rejected  { background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; }
+
+.disp-grand-total {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #e5e7eb;
+  font-size: 15px;
+  font-weight: 600;
+  color: #111827;
+}
+
+.disp-notes-log { display: flex; flex-direction: column; gap: 10px; }
+.disp-note-row {
+  display: flex;
+  gap: 14px;
+  padding: 8px 10px;
+  border: 1px solid #f3f4f6;
+  border-radius: 6px;
+  font-size: 13px;
+}
+.disp-note-ts { color: #9ca3af; font-size: 11.5px; white-space: nowrap; min-width: 120px; }
+.disp-note-text { color: #374151; }
+
+/* Confirm overlay */
+.disp-confirm-overlay {
+  position: fixed; inset: 0;
+  background: rgba(0,0,0,.4);
+  z-index: 500;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.disp-confirm-box {
+  background: #fff;
+  border-radius: 12px;
+  padding: 28px 32px;
+  min-width: 300px;
+  box-shadow: 0 20px 60px rgba(0,0,0,.2);
+}
+.disp-confirm-title { font-size: 16px; font-weight: 600; color: #111827; margin-bottom: 8px; }
+.disp-confirm-body { font-size: 13px; color: #6b7280; margin-bottom: 20px; }
+.disp-confirm-actions { display: flex; justify-content: flex-end; gap: 10px; }
+.btn-danger {
+  padding: 8px 18px;
+  background: #dc2626;
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.btn-danger:hover { background: #b91c1c; }
+
+/* Toast */
+.disp-toast {
+  position: fixed;
+  bottom: 28px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #111827;
+  color: #fff;
+  padding: 10px 22px;
+  border-radius: 100px;
+  font-size: 13px;
+  font-weight: 500;
+  z-index: 600;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+/* ═══════════════════════════════════════════════════════════
+   Print view — a dedicated A4 layout, built from the live PO
+   data. Hidden on screen; shown only in @media print, while the
+   editable screen (.disp-edit-view) and toasts are hidden instead.
+═══════════════════════════════════════════════════════════ */
+.dispprint-page { display: none; }
+
+.dispprint-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  border-bottom: 2px solid #1e40af;
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+}
+.dispprint-company h1 { color: #1e40af; font-size: 20px; font-weight: 700; letter-spacing: 0.5px; }
+.dispprint-company p { color: #6b7280; font-size: 10px; line-height: 1.5; }
+.dispprint-company .dispprint-vat { font-weight: 600; color: #1f2937; }
+
+.dispprint-doctitle { text-align: right; }
+.dispprint-doctitle h2 { color: #1e40af; font-size: 18px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; }
+.dispprint-ponumber { font-size: 13px; font-weight: 600; color: #1f2937; margin-top: 2px; }
+.dispprint-status-badge {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 10px;
+  border-radius: 10px;
+  font-size: 9px;
+  font-weight: 600;
+  background: #e0f2fe;
+  color: #0284c7;
+}
+
+.dispprint-info-grid {
+  display: grid;
+  grid-template-columns: 1.6fr 1fr;
+  grid-template-rows: auto auto;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.dispprint-supplier-box { grid-row: 1 / 3; display: flex; flex-direction: column; }
+.dispprint-poinfo-box { grid-column: 2; grid-row: 1; }
+.dispprint-delivery-box { grid-column: 2; grid-row: 2; }
+
+.dispprint-info-box {
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.dispprint-box-header {
+  background: #eff6ff;
+  color: #1e40af;
+  padding: 4px 10px;
+  font-weight: 600;
+  font-size: 10px;
+  border-bottom: 1px solid #bfdbfe;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.dispprint-box-body { padding: 8px 10px; flex-grow: 1; }
+
+.dispprint-info-row { display: flex; margin-bottom: 4px; font-size: 10.5px; }
+.dispprint-info-row:last-child { margin-bottom: 0; }
+.dispprint-label { width: 100px; color: #6b7280; font-weight: 500; flex-shrink: 0; white-space: nowrap; }
+.dispprint-value { font-weight: 500; color: #1f2937; }
+
+.dispprint-items-section { margin-bottom: 12px; }
+.dispprint-section-title {
+  background: #1e40af;
+  color: #fff;
+  padding: 5px 10px;
+  font-weight: 600;
+  font-size: 10.5px;
+  border-radius: 6px 6px 0 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.dispprint-table { width: 100%; border-collapse: collapse; table-layout: fixed; border: 1px solid #e5e7eb; border-top: none; }
+.dispprint-table th {
+  background: #f1f5f9;
+  color: #1e40af;
+  font-weight: 600;
+  padding: 5px 4px;
+  border-bottom: 1px solid #e5e7eb;
+  border-right: 1px solid #e5e7eb;
+  text-align: left;
+  font-size: 9px;
+  white-space: nowrap;
+}
+.dispprint-table th:last-child, .dispprint-table td:last-child { border-right: none; }
+.dispprint-table td { padding: 4px; border-bottom: 1px solid #e5e7eb; border-right: 1px solid #e5e7eb; font-size: 10px; vertical-align: middle; }
+.dispprint-table td.dispprint-num, .dispprint-table th.dispprint-num { text-align: right; padding-right: 6px; }
+.dispprint-table td.dispprint-center, .dispprint-table th.dispprint-center { text-align: center; }
+.dispprint-table td.dispprint-desc { text-align: left; }
+.dispprint-strong { font-weight: 600; }
+
+.dispprint-bottom-grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 15px; margin-bottom: 12px; }
+.dispprint-notes-box, .dispprint-summary-box { border: 1px solid #e5e7eb; border-radius: 6px; overflow: hidden; }
+.dispprint-notes-box .dispprint-box-body { font-size: 10px; color: #1f2937; line-height: 1.5; min-height: 60px; }
+.dispprint-summary-box .dispprint-box-body { background: #eff6ff; }
+.dispprint-summary-row { display: flex; justify-content: space-between; margin-bottom: 5px; font-size: 10.5px; }
+.dispprint-summary-row span:first-child { color: #6b7280; }
+.dispprint-summary-row span:last-child { font-weight: 600; }
+.dispprint-summary-row.dispprint-total {
+  border-top: 1px solid #e5e7eb;
+  padding-top: 5px;
+  margin-top: 5px;
+  font-size: 12px;
+  color: #1e40af;
+  font-weight: 700;
+}
+
+.dispprint-signatures {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  margin-top: 20px;
+  padding-top: 15px;
+  border-top: 1px solid #e5e7eb;
+}
+.dispprint-sig-block { flex: 1; text-align: center; }
+.dispprint-sig-title { font-size: 10px; font-weight: 600; color: #1e40af; margin-bottom: 2px; }
+.dispprint-sig-line { border-top: 1px solid #1f2937; margin-top: 30px; padding-top: 4px; font-size: 9px; color: #6b7280; font-weight: 500; }
+
+.dispprint-footer {
+  margin-top: 15px;
+  padding-top: 8px;
+  border-top: 1px solid #e5e7eb;
+  display: flex;
+  justify-content: space-between;
+  font-size: 8.5px;
+  color: #6b7280;
+}
+
+@media print {
+  .disp-edit-view, .disp-toast { display: none !important; }
+  .disp-page {
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #fff !important;
+    min-height: auto !important;
+    width: auto !important;
+  }
+  html, body { margin: 0 !important; padding: 0 !important; width: 210mm !important; }
+  .dispprint-page {
+    display: block !important;
+    width: 186mm !important;   /* A4 (210mm) minus the 12mm @page margin on each side */
+    max-width: 186mm !important;
+    margin: 0 auto !important;
+    box-sizing: border-box;
+    font-size: 11px;
+    color: #1f2937;
+    padding: 0;
+  }
+  .dispprint-page * { box-sizing: border-box; }
+  .dispprint-table { table-layout: fixed; width: 100%; }
+  .dispprint-box-header, .dispprint-section-title, .dispprint-table th, .dispprint-status-badge {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  @page { size: A4 portrait; margin: 12mm; }
+}

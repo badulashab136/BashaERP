@@ -1,0 +1,112 @@
+.vat-page {
+  font-family: 'Inter', sans-serif;
+  min-height: 100%;
+  width: 100%;
+  min-width: 0;
+  background: #f9fafb;
+  padding: 24px 28px 48px;
+  box-sizing: border-box;
+}
+
+.vat-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding-bottom: 20px;
+  border-bottom: 1px solid #e5e7eb;
+  margin-bottom: 24px;
+}
+.vat-title { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; color: #111827; margin: 0 0 4px; }
+.vat-subtitle { font-size: 13px; color: #6b7280; margin: 0; }
+
+.minimal-card.vat-card {
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 14px;
+  padding: 0;
+  overflow: hidden;
+  margin-bottom: 18px;
+}
+
+.vat-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  flex-wrap: wrap;
+}
+.vat-label { font-size: 12px; color: #6b7280; font-weight: 600; }
+.vat-date-input {
+  border: 1px solid #d1d5db;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 13px;
+  font-family: inherit;
+}
+.vat-date-input:focus { outline: none; border-color: #4f46e5; }
+.vat-quick-btn {
+  border: 1px solid #d1d5db;
+  background: #fff;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #374151;
+  cursor: pointer;
+}
+.vat-quick-btn:hover { background: #f3f4f6; }
+.vat-loading { margin-left: auto; font-size: 12px; color: #9ca3af; }
+
+.vat-summary-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin-bottom: 18px;
+}
+.vat-summary-card {
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  border-radius: 14px;
+  padding: 14px 16px;
+}
+.vat-summary-label { font-size: 12px; color: #6b7280; margin-bottom: 4px; }
+.vat-summary-value { font-size: 22px; font-weight: 700; color: #111827; }
+.vat-summary-sub { font-size: 11px; color: #9ca3af; margin-top: 4px; }
+.vat-net-card { background: #fef2f2; border-color: #fecaca; }
+.vat-net-card .vat-summary-value { color: #b91c1c; }
+.vat-net-card.vat-net-refund { background: #ecfdf5; border-color: #a7f3d0; }
+.vat-net-card.vat-net-refund .vat-summary-value { color: #047857; }
+
+.vat-card-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: #eff6ff;
+  color: #1e40af;
+  font-weight: 600;
+  font-size: 13px;
+  padding: 10px 16px;
+  border-bottom: 1px solid #dbeafe;
+}
+.vat-card-header i { font-size: 13px; width: 14px; text-align: center; }
+
+.vat-table-wrap { overflow-x: auto; padding: 8px 16px 16px; }
+.vat-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.vat-table th {
+  text-align: left;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #6b7280;
+  font-weight: 600;
+  padding: 8px 10px;
+  border-bottom: 1px solid #e5e7eb;
+  white-space: nowrap;
+}
+.vat-table td { padding: 9px 10px; border-bottom: 1px solid #f3f4f6; color: #111827; }
+.vat-table .vat-num { text-align: right; }
+.vat-table th.vat-num { text-align: right; }
+.vat-total-row td { font-weight: 700; border-top: 2px solid #e5e7eb; border-bottom: none; }
+.vat-empty-row { text-align: center; color: #9ca3af; padding: 28px 0; }
+
+.vat-footnote { font-size: 11px; color: #9ca3af; padding: 0 4px; line-height: 1.6; }

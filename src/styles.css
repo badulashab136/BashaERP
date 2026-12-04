@@ -1,0 +1,64 @@
+/* Global reset only — no button/input overrides that bleed into the new shell */
+:root {
+  --bg: #f7f7f5;
+  --surface: #ffffff;
+  --border: rgba(0, 0, 0, 0.12);
+  --text: #1a1a18;
+  --text-secondary: #5f5e5a;
+  --text-muted: #8a8983;
+  --fill-primary: #1a1a18;
+  --on-primary: #ffffff;
+  --brand: #4F46E5;
+  --brand-soft: #EEF0FB;
+  --brand-line: #C7CCF2;
+  --brand-ink: #3730A3;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; font-family: 'Inter', system-ui, sans-serif; }
+
+/* remove native number-input spinner arrows app-wide */
+input[type='number']::-webkit-inner-spin-button,
+input[type='number']::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type='number'] {
+  -moz-appearance: textfield;
+}
+
+/* Sign-in page (outside the shell) */
+.signin { display: grid; place-items: center; min-height: 100vh; padding: 20px; }
+.signin-card {
+  background: var(--surface);
+  border: 0.5px solid var(--border);
+  border-radius: 12px;
+  padding: 24px;
+  width: min(360px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.signin-card h1 { font-size: 18px; margin: 0 0 4px; color: var(--text); }
+.signin-card label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--text-secondary); }
+.signin-card input {
+  border: 0.5px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  height: auto;
+}
+.signin-card button {
+  font: inherit;
+  border: 0.5px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: var(--fill-primary);
+  color: var(--on-primary);
+  cursor: pointer;
+}
+.signin-card button:disabled { opacity: 0.5; cursor: not-allowed; }
+.error { color: #a32d2d; font-size: 13px; margin: 0; }
+.muted { color: var(--text-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

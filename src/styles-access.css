@@ -1,0 +1,12 @@
+/* Legacy access theme — variables kept for reference, global overrides removed.
+   The new shell (erp-shell) manages all styling directly. */
+
+:root {
+  --access-blue:      #1e40af;
+  --access-blue-soft: #eff6ff;
+  --access-grey:      #e8edf3;
+  --access-line:      #9aa4b2;
+  --access-line-soft: #d5dce5;
+  --access-ink:       #1f2937;
+  --access-muted:     #5f6b7a;
+}

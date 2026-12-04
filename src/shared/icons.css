@@ -1,0 +1,2 @@
+/* Icon sizing shared by every FaIcon (lucide) instance. Inherits the surrounding font size and colour. */
+.fa-icon { width: 1em; height: 1em; flex-shrink: 0; vertical-align: -0.125em; display: inline-block; stroke-linecap: round; stroke-linejoin: round; }
