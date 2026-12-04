@@ -1,0 +1,40 @@
+.isl-page {
+  font-family: 'Inter', sans-serif;
+  min-height: 100%;
+  width: 100%;
+  min-width: 0;
+  background: #f9fafb;
+  padding: 24px 28px 48px;
+  box-sizing: border-box;
+}
+
+.isl-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 18px;
+}
+.isl-title { font-size: 20px; font-weight: 600; color: #111827; }
+.isl-subtitle { font-size: 12px; color: #6b7280; margin-top: 2px; }
+
+.isl-card { padding: 16px; }
+
+.isl-picker { display: flex; flex-direction: column; gap: 6px; margin-bottom: 16px; max-width: 360px; }
+.isl-picker-label { font-size: 12px; font-weight: 600; color: #374151; }
+
+.isl-hint { font-size: 13px; color: #9ca3af; text-align: center; padding: 24px 0; }
+
+.isl-table-wrap { overflow-x: auto; }
+.isl-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.isl-table th {
+  text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: #6b7280;
+  padding: 8px 10px; border-bottom: 1px solid #e5e7eb; white-space: nowrap;
+}
+.isl-table th.isl-num { text-align: right; }
+.isl-table td { padding: 8px 10px; border-bottom: 1px solid #f1f5f9; color: #111827; font-variant-numeric: tabular-nums; }
+.isl-table .isl-num { text-align: right; }
+.isl-mono { font-family: 'SFMono-Regular', Consolas, monospace; font-size: 12px; color: #4b5563; }
+
+.isl-pos { color: #047857; font-weight: 600; }
+.isl-neg { color: #b91c1c; font-weight: 600; }
+.isl-balance { font-weight: 600; }

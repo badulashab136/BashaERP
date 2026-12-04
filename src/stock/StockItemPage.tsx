@@ -76,6 +76,8 @@ export interface StockLedgerEntry {
   date: string;
   createdAt: string;
   transferId?: string;
+  docNumber?: string; // Stock Transfer screen's own number series, e.g. "TRF-0001" — absent on adjustments and on transfers posted before this field existed.
+  countId?: string; // Groups the variance entries posted together from one Physical Stock Count / Cycle Count session — absent on ordinary manual adjustments and transfers.
 }
 
 interface Toast { id: number; msg: string; }

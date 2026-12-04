@@ -107,7 +107,7 @@ body { background: var(--bg); color: var(--text); height: 100vh; overflow: hidde
 .sb-group-hdr {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 10px;
   padding: 10px 20px;
   color: var(--muted);
   font-weight: 600;
@@ -117,9 +117,11 @@ body { background: var(--bg); color: var(--text); height: 100vh; overflow: hidde
   cursor: pointer;
   user-select: none;
 }
+.sb-group-hdr span { flex: 1; }
+.sb-group-icon { font-size: 12px; width: 14px; text-align: center; opacity: 0.8; flex-shrink: 0; }
 .sb-group-hdr:hover { color: var(--primary); }
 .sb-group.open .sb-group-hdr { margin-bottom: 4px; }
-.sb-group-caret { font-size: 10px; opacity: 0.7; }
+.sb-group-caret { font-size: 10px; opacity: 0.7; flex-shrink: 0; }
 
 .sb-sections { padding-bottom: 12px; }
 /* A labeled sub-section inside a group (e.g. Sales → Transactions) — same
@@ -140,6 +142,9 @@ body { background: var(--bg); color: var(--text); height: 100vh; overflow: hidde
 }
 
 .sb-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   padding: 9px 20px;
   color: #374151;
   cursor: pointer;
@@ -148,6 +153,8 @@ body { background: var(--bg); color: var(--text); height: 100vh; overflow: hidde
   transition: background 0.1s, color 0.1s;
   border-left: 3px solid transparent;
 }
+.sb-link-icon { width: 14px; text-align: center; font-size: 12px; opacity: 0.7; flex-shrink: 0; }
+.sb-link.active .sb-link-icon { opacity: 1; }
 .sb-section .sb-link { padding-left: 28px; }
 .sb-link:hover {
   background: var(--primary-soft);
@@ -158,6 +165,27 @@ body { background: var(--bg); color: var(--text); height: 100vh; overflow: hidde
   color: var(--primary);
   font-weight: 500;
   border-left: 3px solid var(--primary);
+}
+
+/* Narrow icon rail (mini mode) — a flat, collapsed list with no group/section
+   labels; each link is a centered icon button with a tooltip for its name. */
+.sb.mini { width: var(--sb-mini); }
+.sb.mini .sb-top { padding: 0 8px; justify-content: center; }
+.sb.mini .sb-brand { display: none; }
+.sb.mini .sb-menu { align-items: center; padding: 10px 0; }
+.sb-link-mini {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  margin: 2px 0;
+  border-radius: 8px;
+  justify-content: center;
+  border-left: none;
+  font-size: 14px;
+}
+.sb-foot-mini {
+  align-items: center;
+  padding: 10px 0;
 }
 
 /* Footer */

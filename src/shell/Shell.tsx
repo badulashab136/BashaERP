@@ -22,6 +22,7 @@ const SCREENS: Record<string, ScreenMeta> = {
   customer:  { mod: 'Masters', title: 'Customers',          ar: 'العملاء',          icon: 'fa-users',         prefix: 'CUS-', impact: 'Master Setup', desc: 'Manage customer profiles, ZATCA fields, credit control, insurance, delivery addresses, and documents.',           to: '/customer' },
   supplier:  { mod: 'Masters', title: 'Suppliers',           ar: 'الموردون',         icon: 'fa-industry',      prefix: 'SUP-', impact: 'Master Setup', desc: 'Manage supplier profiles, VAT/CR, payment terms, bank IBANs, procurement controls, and vendor group lookups.', to: '/supplier' },
   stockitem:    { mod: 'Masters', title: 'Stock Items',        ar: 'الأصناف',          icon: 'fa-boxes',         prefix: 'ITM-', impact: 'Master Setup', desc: 'Manage stock items with ZATCA VAT classification, batch tracking, costing methods, pricing tiers, and godown-wise opening stock.', to: '/stockitem' },
+  businessmasters: { mod: 'Masters', title: 'Business Masters', ar: 'بيانات الأعمال', icon: 'fa-address-book', prefix: 'BM-', impact: 'Module', desc: 'Customers, Suppliers and Stock Items together in one tabbed screen.', to: '/masters' },
   accounts:  { mod: 'Masters', title: 'Chart of Accounts',  ar: 'دليل الحسابات',   icon: 'fa-book',          prefix: 'COA-', impact: 'Master Setup', desc: 'Ledger master — name, group, account type, parent hierarchy, opening balance.', to: '/accounts' },
   vatreturn: { mod: 'Accounting', title: 'VAT Return', ar: 'إقرار ضريبة القيمة المضافة', icon: 'fa-percent', prefix: 'VAT-', impact: 'Report', desc: 'Output VAT from Approved/Paid Sales Invoices and Credit Notes, Input VAT from Approved/Paid Purchase Invoices, grouped by rate for a chosen period.', to: '/vat-return' },
   arapaging: { mod: 'Accounting', title: 'AR/AP Aging', ar: 'أعمار الذمم', icon: 'fa-hourglass-half', prefix: 'AGE-', impact: 'Report', desc: 'Outstanding Approved Sales/Purchase Invoices per customer/supplier, bucketed by days overdue against the due date.', to: '/ar-ap-aging' },
@@ -32,6 +33,7 @@ const SCREENS: Record<string, ScreenMeta> = {
   stockonhand: { mod: 'Inventory', title: 'Stock on Hand', ar: 'المخزون المتاح', icon: 'fa-warehouse', prefix: 'SOH-', impact: 'Inventory View', desc: 'Opening stock plus everything received via GRN, per item — with low-stock flags against each item\'s reorder level.', to: '/stock-on-hand' },
   stockposition: { mod: 'Inventory', title: 'Stock Position', ar: 'وضع المخزون', icon: 'fa-chart-pie', prefix: 'SPS-', impact: 'Inventory View', desc: 'Closing Stock, In Transit and Back Order side by side per item, with a simple total of the three.', to: '/stock-position' },
   stockadjustment: { mod: 'Inventory', title: 'Stock Adjustments', ar: 'تسويات المخزون', icon: 'fa-sliders', prefix: 'SADJ-', impact: 'Transaction', desc: 'Manual quantity corrections and warehouse-to-warehouse transfers, with approver and reason, feeding into Stock on Hand.', to: '/stock-adjustment' },
+  inventory: { mod: 'Inventory', title: 'Inventory', ar: 'المخزون', icon: 'fa-warehouse', prefix: 'INV-', impact: 'Module', desc: 'Stock on Hand, Stock Position, Stock Adjustments and Stock Items together in one tabbed screen.', to: '/inventory' },
   salesorder: { mod: 'Sales', title: 'Sales Orders', ar: 'أوامر البيع', icon: 'fa-file-signature', prefix: 'SO-', impact: 'Transaction', desc: 'Issue sales orders to customers with line items from Stock Items, a credit-limit check against the customer, and approval.', to: '/sales-order' },
   deliverynote: { mod: 'Sales', title: 'Delivery Notes', ar: 'إشعارات التسليم', icon: 'fa-truck-ramp-box', prefix: 'DN-', impact: 'Transaction', desc: 'Record goods delivered against an Approved sales order, tracking ordered vs delivered quantities per line, with approval and cancellation.', to: '/delivery-note' },
   salesinvoice: { mod: 'Sales', title: 'Sales Invoices', ar: 'فواتير المبيعات', icon: 'fa-file-invoice-dollar', prefix: 'SINV-', impact: 'Transaction', desc: "Bill the customer directly from a sales order or from a specific delivery note's delivered quantities, with VAT totals, due date, and approval.", to: '/sales-invoice' },
@@ -42,6 +44,7 @@ const SCREENS: Record<string, ScreenMeta> = {
   driver: { mod: 'Sales', title: 'Drivers', ar: 'السائقون', icon: 'fa-id-card', prefix: 'DRV-', impact: 'Master', desc: 'Driver master used when assigning a Dispatch.', to: '/driver' },
   customerstatement: { mod: 'Sales', title: 'Customer Statement', ar: 'كشف حساب العميل', icon: 'fa-file-lines', prefix: 'STMT-', impact: 'Report', desc: 'One customer’s Approved Sales Invoices and Credit Notes in date order, with a running balance.', to: '/customer-statement' },
   pricelist: { mod: 'Sales', title: 'Price List', ar: 'قائمة الأسعار', icon: 'fa-tags', prefix: 'PL-', impact: 'Report', desc: 'Every stock item’s Retail, Wholesale and VIP selling prices, side by side — no cost shown.', to: '/price-list' },
+  costofsales: { mod: 'Sales', title: 'Cost of Sales', ar: 'تكلفة المبيعات', icon: 'fa-coins', prefix: 'COS-', impact: 'Report', desc: 'Revenue, cost of sales and gross profit per item for a date range, from Approved/Paid Sales Invoices at current weighted-average cost.', to: '/cost-of-sales' },
   orgchart:  { mod: 'People',  title: 'Organization Chart',  ar: 'الهيكل التنظيمي',         icon: 'fa-sitemap',   prefix: 'ORG-', impact: 'HR View',    desc: 'Full org chart — reporting hierarchy, department filter, zoom/pan canvas, and CSV export.', to: '/orgchart' },
   chat:      { mod: 'People',  title: 'Internal Chat',       ar: 'الدردشة الداخلية',        icon: 'fa-comments',  prefix: 'CHAT-', impact: 'Communication', desc: 'Message other people in the company directly, or post to the company-wide broadcast channel — live, backed by the database.', to: '/chat' },
   team:      { mod: 'Admin',   title: 'Team & Roles',        ar: 'الفريق والأدوار',          icon: 'fa-user-shield', prefix: 'TEAM-', impact: 'Admin', desc: 'Add team members by email and set their role — Admin, General Manager, Sales Manager, Salesman, Purchasing, Inventory, Accountant, Driver, or Viewer.', to: '/team' },
@@ -66,9 +69,7 @@ const GROUPS: SbGroup[] = [
     key: 'masters', label: 'Masters', icon: 'fa-database',
     sections: [{ items: [
       { key: 'company',   title: 'Company Profile',   icon: 'fa-building'       },
-      { key: 'customer',  title: 'Customers',          icon: 'fa-users'          },
-      { key: 'supplier',  title: 'Suppliers',           icon: 'fa-industry'       },
-      { key: 'stockitem',    title: 'Stock Items',        icon: 'fa-boxes'          },
+      { key: 'businessmasters', title: 'Business Masters', icon: 'fa-address-book' },
       { key: 'accounts',     title: 'Chart of Accounts',  icon: 'fa-book'           },
     ] }],
   },
@@ -91,9 +92,7 @@ const GROUPS: SbGroup[] = [
   {
     key: 'inventory', label: 'Inventory', icon: 'fa-warehouse',
     sections: [{ items: [
-      { key: 'stockonhand', title: 'Stock on Hand', icon: 'fa-warehouse' },
-      { key: 'stockposition', title: 'Stock Position', icon: 'fa-chart-pie' },
-      { key: 'stockadjustment', title: 'Stock Adjustments', icon: 'fa-sliders' },
+      { key: 'inventory', title: 'Inventory', icon: 'fa-warehouse' },
     ] }],
   },
   {
@@ -114,6 +113,7 @@ const GROUPS: SbGroup[] = [
       { label: 'Reports', items: [
         { key: 'customerstatement', title: 'Customer Statement', icon: 'fa-file-lines' },
         { key: 'pricelist', title: 'Price List', icon: 'fa-tags' },
+        { key: 'costofsales', title: 'Cost of Sales', icon: 'fa-coins' },
       ] },
     ],
   },
@@ -241,6 +241,10 @@ export function Shell() {
 
   const q = filter.toLowerCase();
 
+  // Flat list of every visible screen, used by the narrow icon rail (mini
+  // mode) where there's no room for group/section labels.
+  const flatItems = visibleGroups.flatMap((g) => g.sections.flatMap((s) => s.items));
+
   return (
     <div className="erp-shell">
       {/* ── Sidebar ── */}
@@ -258,8 +262,12 @@ export function Shell() {
                   <i className="fas fa-compress-alt"></i>
                 </button>
               )}
-              <button className="sb-btn" title="Toggle Narrow Rail" onClick={() => setMini(m => !m)}>
-                <i className="fas fa-bars"></i>
+              <button
+                className="sb-btn"
+                title={mini ? 'Expand Sidebar' : 'Hide Sidebar (Narrow Rail)'}
+                onClick={() => setMini(m => !m)}
+              >
+                <i className={`fas ${mini ? 'fa-angles-right' : 'fa-angles-left'}`}></i>
               </button>
             </div>
           </div>
@@ -290,56 +298,92 @@ export function Shell() {
             </div>
           )}
 
-          {/* Groups */}
+          {/* Groups — mini mode collapses everything to a flat icon-only rail */}
           <nav className="sb-menu">
-            {visibleGroups.map(group => {
-              // While searching, a group auto-expands to show only its matches,
-              // regardless of its collapsed/expanded state.
-              const sections = group.sections
-                .map((s) => ({ ...s, items: s.items.filter((it) => !q || it.title.toLowerCase().includes(q)) }))
-                .filter((s) => s.items.length > 0);
-              if (q && sections.length === 0) return null;
-              const isOpen = q ? true : !!openGroups[group.key];
-              return (
-                <div key={group.key} className={`sb-group${isOpen ? ' open' : ''}`}>
-                  <div className="sb-group-hdr" onClick={() => toggleGroup(group.key)}>
-                    <span>{group.label}</span>
-                    <i className={`fas fa-chevron-${isOpen ? 'down' : 'right'} sb-group-caret`} />
-                  </div>
-                  {isOpen && (
-                    <div className="sb-sections">
-                      {sections.map((section, i) => (
-                        <div key={section.label ?? i} className="sb-section">
-                          {section.label && <div className="sb-section-hdr">{section.label}</div>}
-                          <div className="sb-list">
-                            {section.items.map(item => (
-                              <div
-                                key={item.key}
-                                className={`sb-link${currentScreenKey === item.key ? ' active' : ''}`}
-                                onClick={() => openScreen(item.key)}
-                              >
-                                {item.title}
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+            {mini ? (
+              flatItems.map(item => (
+                <div
+                  key={item.key}
+                  className={`sb-link sb-link-mini${currentScreenKey === item.key ? ' active' : ''}`}
+                  title={item.title}
+                  onClick={() => openScreen(item.key)}
+                >
+                  <i className={`fas ${item.icon}`}></i>
                 </div>
-              );
-            })}
+              ))
+            ) : (
+              visibleGroups.map(group => {
+                // While searching, a group auto-expands to show only its matches,
+                // regardless of its collapsed/expanded state.
+                const sections = group.sections
+                  .map((s) => ({ ...s, items: s.items.filter((it) => !q || it.title.toLowerCase().includes(q)) }))
+                  .filter((s) => s.items.length > 0);
+                if (q && sections.length === 0) return null;
+                const isOpen = q ? true : !!openGroups[group.key];
+                return (
+                  <div key={group.key} className={`sb-group${isOpen ? ' open' : ''}`}>
+                    <div className="sb-group-hdr" onClick={() => toggleGroup(group.key)}>
+                      <i className={`fas ${group.icon} sb-group-icon`}></i>
+                      <span>{group.label}</span>
+                      <i className={`fas fa-chevron-${isOpen ? 'down' : 'right'} sb-group-caret`} />
+                    </div>
+                    {isOpen && (
+                      <div className="sb-sections">
+                        {sections.map((section, i) => (
+                          <div key={section.label ?? i} className="sb-section">
+                            {section.label && <div className="sb-section-hdr">{section.label}</div>}
+                            <div className="sb-list">
+                              {section.items.map(item => (
+                                <div
+                                  key={item.key}
+                                  className={`sb-link${currentScreenKey === item.key ? ' active' : ''}`}
+                                  onClick={() => openScreen(item.key)}
+                                >
+                                  <i className={`fas ${item.icon} sb-link-icon`}></i>
+                                  <span>{item.title}</span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
           </nav>
         </div>
 
         {/* Footer: role + user + date */}
-        <div className="sb-foot">
-          {/* Sync row */}
-          <div className="sb-sync-row">
-            <span className="sb-sync-label">
-              <i className="fas fa-circle sb-sync-dot"></i>
-              Last sync: {syncAge}
-            </span>
+        {!mini && (
+          <div className="sb-foot">
+            {/* Sync row */}
+            <div className="sb-sync-row">
+              <span className="sb-sync-label">
+                <i className="fas fa-circle sb-sync-dot"></i>
+                Last sync: {syncAge}
+              </span>
+              <button
+                className={`sb-sync-btn${syncing ? ' spinning' : ''}`}
+                onClick={handleSync}
+                title="Sync now"
+                disabled={syncing}
+              >
+                <i className="fas fa-rotate-right"></i>
+              </button>
+            </div>
+            <div className="sb-role-box">
+              <span className="sb-role-badge">{roleName}</span>
+            </div>
+            <div className="sb-meta-line">
+              <span title={session?.user.email ?? ''}>{session?.user.email ?? ''}</span>
+              <strong>{todayStr()}</strong>
+            </div>
+          </div>
+        )}
+        {mini && (
+          <div className="sb-foot sb-foot-mini" title={`${roleName} · ${session?.user.email ?? ''}`}>
             <button
               className={`sb-sync-btn${syncing ? ' spinning' : ''}`}
               onClick={handleSync}
@@ -349,14 +393,7 @@ export function Shell() {
               <i className="fas fa-rotate-right"></i>
             </button>
           </div>
-          <div className="sb-role-box">
-            <span className="sb-role-badge">{roleName}</span>
-          </div>
-          <div className="sb-meta-line">
-            <span title={session?.user.email ?? ''}>{session?.user.email ?? ''}</span>
-            <strong>{todayStr()}</strong>
-          </div>
-        </div>
+        )}
       </aside>
 
       {/* ── Main content ── */}

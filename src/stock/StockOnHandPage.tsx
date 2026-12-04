@@ -233,47 +233,33 @@ export default function StockOnHandPage() {
           <table className="soh-table">
             <thead>
               <tr>
-                <th>Item</th>
                 <th>Code</th>
-                <th>Unit</th>
-                {showCost && <th className="soh-num">Opening</th>}
-                {showCost && <th className="soh-num">Received (GRN)</th>}
-                {showCost && <th className="soh-num">Delivered (DN)</th>}
-                {showCost && <th className="soh-num">Returned (CN)</th>}
-                {showCost && <th className="soh-num">Adjusted</th>}
-                {showCost && <th className="soh-num soh-intransit-col">In Transit</th>}
-                <th className="soh-num">On hand</th>
-                <th className="soh-num">Reorder level</th>
-                {showCost && <th className="soh-num">Avg. cost</th>}
-                {showCost && <th className="soh-num">Value (SAR)</th>}
+                <th>Stock item</th>
+                <th className="soh-num">Available qty</th>
+                {showCost && <th className="soh-num">Unit cost</th>}
+                {showCost && <th className="soh-num">Total</th>}
+                <th>Status</th>
               </tr>
             </thead>
             <tbody>
               {filtered.map(r => {
-                const low = r.reorderLevel > 0 && r.onHand <= r.reorderLevel;
+                const outOfStock = r.onHand <= 0;
+                const low = !outOfStock && r.reorderLevel > 0 && r.onHand <= r.reorderLevel;
+                const statusLabel = outOfStock ? 'Out of stock' : low ? 'Low stock' : 'In stock';
+                const statusClass = outOfStock ? 'soh-status-out' : low ? 'soh-status-low' : 'soh-status-ok';
                 return (
-                  <tr key={r.id} className={low ? 'soh-row-low' : ''}>
-                    <td>{r.nameEn}</td>
+                  <tr key={r.id} className={low || outOfStock ? 'soh-row-low' : ''}>
                     <td className="soh-mono">{r.skuCode}</td>
-                    <td>{r.baseUom}</td>
-                    {showCost && <td className="soh-num">{money(r.opening)}</td>}
-                    {showCost && <td className="soh-num">{money(r.received)}</td>}
-                    {showCost && <td className="soh-num">{money(r.delivered)}</td>}
-                    {showCost && <td className="soh-num">{money(r.returned)}</td>}
-                    {showCost && <td className={`soh-num${r.adjusted < 0 ? ' soh-adj-neg' : r.adjusted > 0 ? ' soh-adj-pos' : ''}`}>{r.adjusted ? `${r.adjusted > 0 ? '+' : ''}${money(r.adjusted)}` : '—'}</td>}
-                    {showCost && <td className="soh-num soh-intransit-col">{r.inTransit ? money(r.inTransit) : '—'}</td>}
-                    <td className="soh-num soh-onhand">
-                      {money(r.onHand)}
-                      {low && <span className="soh-low-badge">Low</span>}
-                    </td>
-                    <td className="soh-num">{r.reorderLevel ? money(r.reorderLevel) : '—'}</td>
+                    <td>{r.nameEn}</td>
+                    <td className="soh-num soh-onhand">{money(r.onHand)} {r.baseUom}</td>
                     {showCost && <td className="soh-num">{money(r.avgCost)}</td>}
                     {showCost && <td className="soh-num">{money(r.onHand * r.avgCost)}</td>}
+                    <td><span className={`soh-status-badge ${statusClass}`}>{statusLabel}</span></td>
                   </tr>
                 );
               })}
               {filtered.length === 0 && (
-                <tr><td colSpan={showCost ? 13 : 5} className="soh-empty-row">No stock items match this filter.</td></tr>
+                <tr><td colSpan={showCost ? 6 : 4} className="soh-empty-row">No stock items match this filter.</td></tr>
               )}
             </tbody>
           </table>

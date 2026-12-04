@@ -20,23 +20,6 @@
 .sadj-title { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; color: #111827; margin: 0 0 4px; }
 .sadj-subtitle { font-size: 13px; color: #6b7280; margin: 0; }
 
-.sadj-mode-toggle { display: flex; gap: 8px; margin-bottom: 16px; }
-.sadj-mode-btn {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border: 1px solid #e5e7eb;
-  background: #fff;
-  border-radius: 10px;
-  padding: 9px 16px;
-  font-size: 13px;
-  font-weight: 600;
-  color: #6b7280;
-  cursor: pointer;
-  font-family: inherit;
-}
-.sadj-mode-btn.active { background: #eef2ff; border-color: #c7d2fe; color: #4338ca; }
-
 .minimal-card.sadj-card {
   background: #fff;
   border: 1px solid #e5e7eb;
@@ -119,11 +102,6 @@
 .sadj-mono { font-family: 'SFMono-Regular', Consolas, monospace; font-size: 11px; color: #9ca3af; }
 .sadj-pos { color: #047857; font-weight: 600; }
 .sadj-neg { color: #b91c1c; font-weight: 600; }
-
-.sadj-type-badge { font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px; }
-.sadj-type-adjustment { background: #eef2ff; color: #4338ca; }
-.sadj-type-transfer_in { background: #ecfdf5; color: #047857; }
-.sadj-type-transfer_out { background: #fff7ed; color: #9a3412; }
 
 .sadj-empty-row { text-align: center; color: #9ca3af; padding: 28px 0; }
 

@@ -1631,69 +1631,51 @@ export default function CompanyProfilePage() {
             </button>
           </div>
 
-          <div className="cp-wh-grid">
-            {warehouses
-              .filter(w => {
+          <table className="branch-table">
+            <thead>
+              <tr>
+                <th>Code</th><th>Name</th><th>Type</th><th>Branch</th><th>City</th><th>Status</th><th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {warehouses
+                .filter(w => {
+                  const q = whSearch.toLowerCase();
+                  return !q || w.nameEn.toLowerCase().includes(q) || w.code.toLowerCase().includes(q) || w.city.toLowerCase().includes(q);
+                })
+                .map(w => (
+                  <tr key={w.id} className={w.active ? '' : 'branch-row-open'}>
+                    <td>{w.code || '—'}</td>
+                    <td>{w.nameEn}</td>
+                    <td>{w.warehouseType || '—'}</td>
+                    <td>{whBranchLabel(w.branchId)}</td>
+                    <td>{w.city || '—'}</td>
+                    <td>
+                      <button className="row-action-btn" onClick={() => toggleWhActive(w.id)}>
+                        <span className={`status-badge ${w.active ? 'active' : 'inactive'}`}>{w.active ? 'Active' : 'Inactive'}</span>
+                      </button>
+                    </td>
+                    <td>
+                      <button className="row-action-btn" onClick={() => openEditWh(w)}>Edit</button>
+                      <button className="row-action-btn danger" onClick={() => deleteWh(w.id)}>✕</button>
+                    </td>
+                  </tr>
+                ))}
+
+              {warehouses.filter(w => {
                 const q = whSearch.toLowerCase();
                 return !q || w.nameEn.toLowerCase().includes(q) || w.code.toLowerCase().includes(q) || w.city.toLowerCase().includes(q);
-              })
-              .map(w => (
-                <div key={w.id} className={`cp-wh-card${w.active ? '' : ' cp-wh-card-inactive'}`}>
-                  <div className="cp-wh-card-top">
-                    <div className="cp-wh-card-icon"><i className="fa-solid fa-warehouse" /></div>
-                    <div className="cp-wh-card-meta">
-                      <div className="cp-wh-card-code">{w.code || '—'}</div>
-                      <div className={`cp-wh-card-status ${w.active ? 'active' : 'inactive'}`}>{w.active ? 'Active' : 'Inactive'}</div>
-                    </div>
-                    <div className="cp-wh-card-actions">
-                      <button className="cp-wh-action-btn" onClick={() => openEditWh(w)} title="Edit"><i className="fa-solid fa-pen" /></button>
-                      <button className="cp-wh-action-btn danger" onClick={() => deleteWh(w.id)} title="Delete"><i className="fa-solid fa-trash" /></button>
-                    </div>
-                  </div>
-
-                  <div className="cp-wh-card-name">{w.nameEn}</div>
-                  <div className="cp-wh-card-type">{w.warehouseType || '—'}</div>
-
-                  <div className="cp-wh-card-details">
-                    <div className="cp-wh-detail-row">
-                      <i className="fa-solid fa-code-branch cp-wh-detail-icon" />
-                      <span>{whBranchLabel(w.branchId)}</span>
-                    </div>
-                    <div className="cp-wh-detail-row">
-                      <i className="fa-solid fa-location-dot cp-wh-detail-icon" />
-                      <span>{w.city}{w.address ? ` · ${w.address}` : ''}</span>
-                    </div>
-                    {w.keeper && (
-                      <div className="cp-wh-detail-row">
-                        <i className="fa-solid fa-user cp-wh-detail-icon" />
-                        <span>{w.keeper}</span>
-                      </div>
-                    )}
-                    {w.phone && (
-                      <div className="cp-wh-detail-row">
-                        <i className="fa-solid fa-phone cp-wh-detail-icon" />
-                        <span>{w.phone}</span>
-                      </div>
-                    )}
-                  </div>
-
-                  <button className={`cp-wh-toggle-btn ${w.active ? 'active' : 'inactive'}`} onClick={() => toggleWhActive(w.id)}>
-                    {w.active ? 'Deactivate' : 'Activate'}
-                  </button>
-                </div>
-              ))}
-
-            {warehouses.filter(w => {
-              const q = whSearch.toLowerCase();
-              return !q || w.nameEn.toLowerCase().includes(q) || w.code.toLowerCase().includes(q) || w.city.toLowerCase().includes(q);
-            }).length === 0 && (
-              <div className="cp-wh-empty">
-                <i className="fa-solid fa-warehouse" style={{ fontSize: 32, color: '#d1d5db', marginBottom: 12 }} />
-                <div>No warehouses found</div>
-                <button className="btn-primary" style={{ marginTop: 12 }} onClick={openNewWh}>Add First Warehouse</button>
-              </div>
-            )}
-          </div>
+              }).length === 0 && (
+                <tr>
+                  <td colSpan={7}>
+                    <p className="text-muted" style={{ textAlign: 'center', padding: '16px 0' }}>
+                      No warehouses found — <button className="section-heading-action" style={{ display: 'inline' }} onClick={openNewWh}>Add one</button>
+                    </p>
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
 
           {/* Warehouse Drawer */}
           {whDrawerOpen && (

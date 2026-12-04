@@ -8,12 +8,17 @@ import { fetchMasterRows, appendToMasterRowArray } from '../lib/masterRows';
 import type { StockLedgerEntry } from './StockItemPage';
 import { ErrorBanner } from '../shared/ui';
 
-/* ─── Stock Adjustments & Transfers — manual quantity corrections and
-   warehouse-to-warehouse moves. Posted as entries inside each stock item's
-   own `stockLedgerEntries` array (master_rows, collection 'stockItems'), the
+/* ─── Stock Adjustments — manual quantity corrections (damage, cycle-count
+   fixes, etc). Posted as entries inside each stock item's own
+   `stockLedgerEntries` array (master_rows, collection 'stockItems'), the
    same jsonb-array pattern used for Customer Master's credit-limit history —
    no new table and no change to the real `stock_movements` ledger's schema,
-   which only has room for purchase/delivery/return movement types today. ─── */
+   which only has room for purchase/delivery/return movement types today.
+   Warehouse-to-warehouse transfers used to live here as a second mode — they
+   now have their own Stock Transfer screen, with its own TRF-#### numbering,
+   but older transfer_in/transfer_out entries posted before that split still
+   live in this same stockLedgerEntries array, so they're filtered out of the
+   history below rather than deleted. ─── */
 
 interface StockItemRef { id: string; nameEn: string; skuCode: string; stockLedgerEntries: StockLedgerEntry[]; }
 interface WarehouseRef { id: string; code: string; nameEn: string; active: boolean; }
@@ -69,13 +74,11 @@ export default function StockAdjustmentPage() {
   const [warehouses] = useState<WarehouseRef[]>(loadWarehouseRefs);
   const [approverNames] = useState<string[]>(loadApproverNames);
   const [dbIds, setDbIds] = useState<Record<string, string>>({});
-  const [mode, setMode] = useState<'adjustment' | 'transfer'>('adjustment');
   const [toast, setToast] = useState('');
 
   const [itemName, setItemName] = useState('');
   const [direction, setDirection] = useState<'increase' | 'decrease'>('increase');
   const [warehouseId, setWarehouseId] = useState('');
-  const [toWarehouseId, setToWarehouseId] = useState('');
   const [qty, setQty] = useState(0);
   const [reason, setReason] = useState('');
   const [approverName, setApproverName] = useState('');
@@ -106,37 +109,31 @@ export default function StockAdjustmentPage() {
 
   const history: HistoryRow[] = useMemo(() => {
     const rows: HistoryRow[] = [];
-    items.forEach(it => it.stockLedgerEntries.forEach(e => rows.push({ ...e, itemName: it.nameEn, itemCode: it.skuCode })));
+    items.forEach(it => it.stockLedgerEntries
+      .filter(e => e.type === 'adjustment')
+      .forEach(e => rows.push({ ...e, itemName: it.nameEn, itemCode: it.skuCode })));
     return rows.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
   }, [items]);
 
   function showToast(msg: string) { setToast(msg); setTimeout(() => setToast(''), 2600); }
 
   function resetForm() {
-    setItemName(''); setDirection('increase'); setWarehouseId(''); setToWarehouseId('');
+    setItemName(''); setDirection('increase'); setWarehouseId('');
     setQty(0); setReason(''); setApproverName(''); setDate(today());
   }
 
   async function submit() {
     const item = items.find(i => i.nameEn === itemName);
     if (!item) { showToast('Pick a stock item first'); return; }
-    if (!warehouseId) { showToast(mode === 'transfer' ? 'Pick a From warehouse' : 'Pick a warehouse'); return; }
-    if (mode === 'transfer' && !toWarehouseId) { showToast('Pick a To warehouse'); return; }
-    if (mode === 'transfer' && toWarehouseId === warehouseId) { showToast('From and To warehouses must differ'); return; }
+    if (!warehouseId) { showToast('Pick a warehouse'); return; }
     if (!qty || qty <= 0) { showToast('Enter a quantity greater than zero'); return; }
     if (!approverName) { showToast('Pick an approver'); return; }
 
     setSaving(true);
     const dbId = dbIds[item.id];
-    const entries: StockLedgerEntry[] = mode === 'adjustment'
-      ? [{ id: uid(), type: 'adjustment', warehouseId, qtyDelta: direction === 'increase' ? qty : -qty, reason, approverName, date, createdAt: new Date().toISOString() }]
-      : (() => {
-          const transferId = uid();
-          return [
-            { id: uid(), type: 'transfer_out' as const, warehouseId, qtyDelta: -qty, reason, approverName, date, createdAt: new Date().toISOString(), transferId },
-            { id: uid(), type: 'transfer_in' as const, warehouseId: toWarehouseId, qtyDelta: qty, reason, approverName, date, createdAt: new Date().toISOString(), transferId },
-          ];
-        })();
+    const entries: StockLedgerEntry[] = [
+      { id: uid(), type: 'adjustment', warehouseId, qtyDelta: direction === 'increase' ? qty : -qty, reason, approverName, date, createdAt: new Date().toISOString() },
+    ];
 
     // Post to Supabase (sequentially — each call reads-modifies-writes the same array).
     if (companyId && dbId) {
@@ -151,7 +148,7 @@ export default function StockAdjustmentPage() {
       : it));
     setItems(loadItemRefs());
     setSaving(false);
-    showToast(mode === 'adjustment' ? 'Adjustment posted' : 'Transfer posted');
+    showToast('Adjustment posted');
     resetForm();
   }
 
@@ -161,25 +158,16 @@ export default function StockAdjustmentPage() {
       <div className="sadj-header">
         <div>
           <div className="sadj-title">Stock Adjustments</div>
-          <div className="sadj-subtitle">تسويات المخزون · Manual quantity corrections and warehouse-to-warehouse transfers</div>
+          <div className="sadj-subtitle">تسويات المخزون · Manual quantity corrections — damage, cycle-count fixes, and the like</div>
         </div>
       </div>
 
       {loadError && <ErrorBanner message={loadError} onRetry={() => setReloadKey(k => k + 1)} />}
 
-      <div className="sadj-mode-toggle">
-        <button type="button" className={`sadj-mode-btn${mode === 'adjustment' ? ' active' : ''}`} onClick={() => { setMode('adjustment'); resetForm(); }}>
-          <i className="fa-solid fa-sliders" /> Adjustment
-        </button>
-        <button type="button" className={`sadj-mode-btn${mode === 'transfer' ? ' active' : ''}`} onClick={() => { setMode('transfer'); resetForm(); }}>
-          <i className="fa-solid fa-right-left" /> Transfer
-        </button>
-      </div>
-
       <div className="minimal-card sadj-card">
         <div className="sadj-card-header">
-          <i className={`fa-solid ${mode === 'adjustment' ? 'fa-sliders' : 'fa-right-left'}`} />
-          <span>{mode === 'adjustment' ? 'New adjustment' : 'New transfer'}</span>
+          <i className="fa-solid fa-sliders" />
+          <span>New adjustment</span>
         </div>
         <div className="sadj-form-body">
           <div className="sadj-field">
@@ -193,41 +181,24 @@ export default function StockAdjustmentPage() {
             />
           </div>
 
-          {mode === 'adjustment' ? (
-            <>
-              <div className="sadj-row-2">
-                <div className="sadj-field">
-                  <label className="sadj-label">Warehouse *</label>
-                  <Dropdown options={warehouses.map(w => w.nameEn)} value={warehouseNameById.get(warehouseId) || ''}
-                    onChange={v => setWarehouseId(warehouses.find(w => w.nameEn === v)?.id || '')} placeholder="Select warehouse" />
-                </div>
-                <div className="sadj-field">
-                  <label className="sadj-label">Direction *</label>
-                  <div className="sadj-dir-toggle">
-                    <button type="button" className={`sadj-dir-btn${direction === 'increase' ? ' active-up' : ''}`} onClick={() => setDirection('increase')}>
-                      <i className="fa-solid fa-plus" /> Increase
-                    </button>
-                    <button type="button" className={`sadj-dir-btn${direction === 'decrease' ? ' active-down' : ''}`} onClick={() => setDirection('decrease')}>
-                      <i className="fa-solid fa-minus" /> Decrease
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </>
-          ) : (
-            <div className="sadj-row-2">
-              <div className="sadj-field">
-                <label className="sadj-label">From warehouse *</label>
-                <Dropdown options={warehouses.map(w => w.nameEn)} value={warehouseNameById.get(warehouseId) || ''}
-                  onChange={v => setWarehouseId(warehouses.find(w => w.nameEn === v)?.id || '')} placeholder="Select warehouse" />
-              </div>
-              <div className="sadj-field">
-                <label className="sadj-label">To warehouse *</label>
-                <Dropdown options={warehouses.map(w => w.nameEn)} value={warehouseNameById.get(toWarehouseId) || ''}
-                  onChange={v => setToWarehouseId(warehouses.find(w => w.nameEn === v)?.id || '')} placeholder="Select warehouse" />
+          <div className="sadj-row-2">
+            <div className="sadj-field">
+              <label className="sadj-label">Warehouse *</label>
+              <Dropdown options={warehouses.map(w => w.nameEn)} value={warehouseNameById.get(warehouseId) || ''}
+                onChange={v => setWarehouseId(warehouses.find(w => w.nameEn === v)?.id || '')} placeholder="Select warehouse" />
+            </div>
+            <div className="sadj-field">
+              <label className="sadj-label">Direction *</label>
+              <div className="sadj-dir-toggle">
+                <button type="button" className={`sadj-dir-btn${direction === 'increase' ? ' active-up' : ''}`} onClick={() => setDirection('increase')}>
+                  <i className="fa-solid fa-plus" /> Increase
+                </button>
+                <button type="button" className={`sadj-dir-btn${direction === 'decrease' ? ' active-down' : ''}`} onClick={() => setDirection('decrease')}>
+                  <i className="fa-solid fa-minus" /> Decrease
+                </button>
               </div>
             </div>
-          )}
+          </div>
 
           <div className="sadj-row-2">
             <div className="sadj-field">
@@ -247,13 +218,13 @@ export default function StockAdjustmentPage() {
             </div>
             <div className="sadj-field">
               <label className="sadj-label">Reason</label>
-              <input className="line-input" value={reason} onChange={e => setReason(e.target.value)} placeholder={mode === 'adjustment' ? 'e.g. Damaged / cycle-count correction' : 'e.g. Rebalancing stock'} />
+              <input className="line-input" value={reason} onChange={e => setReason(e.target.value)} placeholder="e.g. Damaged / cycle-count correction" />
             </div>
           </div>
 
           <div className="sadj-form-footer">
             <button className="sadj-btn-primary" disabled={saving} onClick={submit}>
-              <i className="fa-solid fa-check" /> Post {mode === 'adjustment' ? 'Adjustment' : 'Transfer'}
+              <i className="fa-solid fa-check" /> Post Adjustment
             </button>
           </div>
         </div>
@@ -270,7 +241,6 @@ export default function StockAdjustmentPage() {
               <tr>
                 <th>Date</th>
                 <th>Item</th>
-                <th>Type</th>
                 <th>Warehouse</th>
                 <th className="sadj-num">Qty</th>
                 <th>Reason</th>
@@ -282,11 +252,6 @@ export default function StockAdjustmentPage() {
                 <tr key={h.id}>
                   <td className="sadj-cell-muted">{h.date}</td>
                   <td>{h.itemName} <span className="sadj-mono">({h.itemCode})</span></td>
-                  <td>
-                    <span className={`sadj-type-badge sadj-type-${h.type}`}>
-                      {h.type === 'adjustment' ? 'Adjustment' : h.type === 'transfer_in' ? 'Transfer in' : 'Transfer out'}
-                    </span>
-                  </td>
                   <td>{warehouseNameById.get(h.warehouseId) || '—'}</td>
                   <td className={`sadj-num${h.qtyDelta < 0 ? ' sadj-neg' : ' sadj-pos'}`}>{h.qtyDelta > 0 ? '+' : ''}{h.qtyDelta}</td>
                   <td className="sadj-cell-muted">{h.reason || '—'}</td>
@@ -294,7 +259,7 @@ export default function StockAdjustmentPage() {
                 </tr>
               ))}
               {history.length === 0 && (
-                <tr><td colSpan={7} className="sadj-empty-row">No adjustments or transfers posted yet</td></tr>
+                <tr><td colSpan={6} className="sadj-empty-row">No adjustments posted yet</td></tr>
               )}
             </tbody>
           </table>

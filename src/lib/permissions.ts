@@ -48,19 +48,30 @@ export function roleLabel(role: string | null | undefined): string {
 // A plain Salesman ('sales') gets a deliberately narrow set — just enough to
 // work their own customers day to day — rather than the full Sales module a
 // Sales Manager gets:
-const SALES_SCREENS = ['salesorder', 'stockonhand', 'customerstatement', 'pricelist', 'dispatch'];
+// 'inventory' is the single tabbed Inventory screen (Stock on Hand / Stock
+// Position / Stock Adjustments / Stock Transfer / Cycle Count / Batch &
+// Expiry). It's granted alongside the old per-screen keys below, which
+// InventoryPage still checks individually to decide which tabs a role
+// actually sees inside that one screen. Likewise 'businessmasters' is the
+// single tabbed Customers / Suppliers / Stock Items screen — granted
+// alongside 'customer' / 'supplier' / 'stockitem', which BusinessMastersPage
+// checks individually per tab, same pattern as Inventory. Purchasing doesn't
+// get 'inventory' — Stock Items (its only tab there before) now lives under
+// 'businessmasters' instead, and Purchasing has no access to the other
+// Inventory tabs, so the Inventory screen would otherwise show empty for it.
+const SALES_SCREENS = ['salesorder', 'stockonhand', 'inventory', 'customerstatement', 'pricelist', 'dispatch'];
 const SALES_MANAGER_SCREENS = [
-  'customer', 'salesorder', 'deliverynote', 'salesinvoice', 'creditnote', 'stockonhand',
-  'customerstatement', 'pricelist', 'dispatch', 'driverperformance', 'driver',
+  'customer', 'businessmasters', 'salesorder', 'deliverynote', 'salesinvoice', 'creditnote', 'stockonhand', 'inventory',
+  'customerstatement', 'pricelist', 'costofsales', 'dispatch', 'driverperformance', 'driver',
 ];
-const PURCHASING_SCREENS = ['purchaseorder', 'goodsintransit', 'grn', 'purchaseinvoice', 'supplier', 'stockitem'];
-const INVENTORY_SCREENS = ['stockonhand', 'stockposition', 'stockadjustment', 'stockitem'];
-const ACCOUNTANT_SCREENS = ['accounts', 'vatreturn', 'arapaging', 'company', 'customerstatement'];
+const PURCHASING_SCREENS = ['purchaseorder', 'goodsintransit', 'grn', 'purchaseinvoice', 'supplier', 'stockitem', 'businessmasters'];
+const INVENTORY_SCREENS = ['stockonhand', 'stockposition', 'stockadjustment', 'stockitem', 'inventory', 'businessmasters'];
+const ACCOUNTANT_SCREENS = ['accounts', 'vatreturn', 'arapaging', 'company', 'customerstatement', 'costofsales'];
 const VIEWER_SCREENS = [
-  'customer', 'supplier', 'stockitem', 'stockonhand', 'stockposition',
+  'customer', 'supplier', 'stockitem', 'businessmasters', 'stockonhand', 'stockposition', 'inventory',
   'purchaseorder', 'goodsintransit', 'grn', 'purchaseinvoice',
   'salesorder', 'deliverynote', 'salesinvoice', 'creditnote', 'dispatch', 'driverperformance',
-  'customerstatement', 'pricelist',
+  'customerstatement', 'pricelist', 'costofsales',
 ];
 const COMMON_SCREENS = ['orgchart', 'chat']; // not business-sensitive; visible to every non-driver role
 

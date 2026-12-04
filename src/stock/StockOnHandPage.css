@@ -119,20 +119,18 @@
 
 .soh-row-low td { background: #fffbeb; }
 .soh-onhand { font-weight: 600; position: relative; }
-.soh-intransit-col { color: #92400e; font-style: italic; }
-.soh-adj-pos { color: #047857; font-weight: 600; }
-.soh-adj-neg { color: #b91c1c; font-weight: 600; }
-.soh-low-badge {
+
+.soh-status-badge {
   display: inline-block;
-  margin-left: 8px;
-  background: #fef3c7;
-  color: #92400e;
-  font-size: 10px;
-  font-weight: 600;
-  padding: 2px 7px;
-  border-radius: 10px;
-  vertical-align: middle;
+  font-size: 11px;
+  font-weight: 500;
+  padding: 2px 9px;
+  border-radius: 100px;
+  white-space: nowrap;
 }
+.soh-status-ok  { background: #dcfce7; color: #15803d; }
+.soh-status-low { background: #fef3c7; color: #92400e; }
+.soh-status-out { background: #fee2e2; color: #b91c1c; }
 
 .soh-empty-row {
   text-align: center;
