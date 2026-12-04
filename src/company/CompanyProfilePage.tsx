@@ -343,10 +343,6 @@ export default function CompanyProfilePage() {
 
   const [statDocs, setStatDocs] = useState<StatDoc[]>([]);
 
-  const [defaultWarehouse, setDefaultWarehouse] = useState('');
-  const [defaultCostCenter, setDefaultCostCenter] = useState('');
-  const [invoiceApproval, setInvoiceApproval] = useState('Auto');
-  const [poApproval, setPoApproval] = useState('Auto');
   const [roundingMethod, setRoundingMethod] = useState('Nearest');
   const [defaultPaymentTerms, setDefaultPaymentTerms] = useState(() => {
     try { return localStorage.getItem('ksa_erp_company_defaults_v1_paymentTerms') || 'Net 30'; } catch { return 'Net 30'; }
@@ -1283,28 +1279,12 @@ export default function CompanyProfilePage() {
               <div className="section-heading">ERP Defaults</div>
               <div className="field-group cols-1">
                 <div className="field-row">
-                  <label className="field-label">Default warehouse</label>
-                  <input className="line-input" value={defaultWarehouse} onChange={e => setDefaultWarehouse(e.target.value)} placeholder="e.g. Main Warehouse" />
-                </div>
-                <div className="field-row">
-                  <label className="field-label">Default cost centre</label>
-                  <input className="line-input" value={defaultCostCenter} onChange={e => setDefaultCostCenter(e.target.value)} placeholder="e.g. CC-001" />
-                </div>
-                <div className="field-row">
                   <label className="field-label">Default payment terms</label>
                   <Dropdown value={defaultPaymentTerms} onChange={setDefaultPaymentTerms} options={['Cash on Delivery (COD)','Net 7','Net 15','Net 30','Net 45','Net 60','Net 90']} />
                 </div>
                 <div className="field-row">
                   <label className="field-label">Default VAT rate</label>
                   <Dropdown value={defaultVatRate} onChange={setDefaultVatRate} options={['15% (Standard)','0% (Zero-rated)','Exempt']} />
-                </div>
-                <div className="field-row">
-                  <label className="field-label">Invoice approval</label>
-                  <Dropdown value={invoiceApproval} onChange={setInvoiceApproval} options={['Auto','Manual','Manager']} />
-                </div>
-                <div className="field-row">
-                  <label className="field-label">Purchase order approval</label>
-                  <Dropdown value={poApproval} onChange={setPoApproval} options={['Auto','Manual','Manager']} />
                 </div>
               </div>
             </div>
