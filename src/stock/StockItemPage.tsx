@@ -495,7 +495,6 @@ export default function StockItemPage() {
   const typeNames = typesForClass.map(t=>t.nameEn);
 
   const [activeTab, setActiveTab] = useState(0);
-  const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerSearch, setDrawerSearch] = useState('');
   const [drawerGroup, setDrawerGroup] = useState('All');
   const [drawerCategory, setDrawerCategory] = useState('All');
@@ -507,6 +506,14 @@ export default function StockItemPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const returnToRef = useRef<string | null>(null);
+
+  // Lands on the list, same as Customers/Suppliers — except when opened as a
+  // quick-add from another module (e.g. Purchase Order "+ Add" on an unknown
+  // stock item), which should drop straight into a blank form as before.
+  const [view, setView] = useState<'list' | 'form'>(() => {
+    const params = new URLSearchParams(location.search);
+    return (params.get('returnTo') || params.get('quickAdd')) ? 'form' : 'list';
+  });
 
   // Quick-add from another module (e.g. Purchase Order "+ Add" on an unknown stock item)
   useEffect(() => {
@@ -527,10 +534,10 @@ export default function StockItemPage() {
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (e.ctrlKey && e.key === 's') { e.preventDefault(); handleSave(); }
-      if (e.ctrlKey && e.key === 'l') { e.preventDefault(); setDrawerOpen(v => !v); }
+      if (e.ctrlKey && e.key === 'l') { e.preventDefault(); setView(v => (v === 'list' ? 'form' : 'list')); }
       if (e.key === 'F1') { e.preventDefault(); setActiveTab(0); }
       if (e.key === 'F2') { e.preventDefault(); setActiveTab(1); }
-      if (e.key === 'Escape') { setDrawerOpen(false); setConfirm(c => ({ ...c, open: false })); closeMiniPopover(); }
+      if (e.key === 'Escape') { setConfirm(c => ({ ...c, open: false })); closeMiniPopover(); }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
@@ -594,6 +601,7 @@ export default function StockItemPage() {
     setIsEditing(false);
     setForm({ ...BLANK_ITEM });
     setActiveTab(0);
+    setView('list');
   }
 
   /* ── New / Load ── */
@@ -602,14 +610,15 @@ export default function StockItemPage() {
     setIsEditing(false);
     setActiveTab(0);
     setValidationMsg('');
+    setView('form');
   }
 
   function handleLoad(item: StockItem) {
     setForm({ ...item });
     setIsEditing(true);
-    setDrawerOpen(false);
     setActiveTab(0);
     setValidationMsg('');
+    setView('form');
     toast(`📋 Loaded: ${item.nameEn}`);
   }
 
@@ -626,7 +635,7 @@ export default function StockItemPage() {
         saveItems(updated);
         const rowId = dbIds[id];
         if (companyId && rowId) void deleteMasterRow(rowId);
-        if (form.id === id) { setForm({ ...BLANK_ITEM }); setIsEditing(false); }
+        if (form.id === id) { setForm({ ...BLANK_ITEM }); setIsEditing(false); setView('list'); }
         toast('🗑 Item deleted');
         setConfirm(c => ({ ...c, open: false }));
       },
@@ -682,6 +691,105 @@ export default function StockItemPage() {
   /* ─────────────────────────── Render ─────────────────────────── */
   return (
     <div className="si-page">
+      {view === 'list' && (
+        <>
+          {/* ── List header ── */}
+          <div className="si-header">
+            <div className="si-header-left">
+              <h1 className="si-page-title">Stock Item Master</h1>
+              <p className="si-page-subtitle">{items.length} item{items.length !== 1 ? 's' : ''} · ZATCA Phase 2</p>
+            </div>
+            <div className="si-header-right">
+              <button className="si-btn si-btn-sm" onClick={exportCSV}>
+                <i className="fa-solid fa-file-csv" /> Export CSV
+              </button>
+              <button className="si-btn-primary" onClick={handleNew}>
+                <i className="fa-solid fa-plus" /> New Item
+              </button>
+            </div>
+          </div>
+
+          <div className="si-drawer-filter">
+            <div className="si-field">
+              <label className="si-label"><span>Search</span></label>
+              <input className="si-input" placeholder="Name, SKU, barcode…" value={drawerSearch} onChange={e => setDrawerSearch(e.target.value)} />
+            </div>
+            <div className="si-field">
+              <label className="si-label"><span>Group</span></label>
+              <Dropdown options={['All', ...groupNames]} value={drawerGroup} onChange={setDrawerGroup} placeholder="All Groups" />
+            </div>
+            <div className="si-field">
+              <label className="si-label"><span>Category</span></label>
+              <Dropdown options={['All', ...categoryNames]} value={drawerCategory} onChange={setDrawerCategory} placeholder="All Categories" />
+            </div>
+          </div>
+
+          <div className="si-drawer-body">
+            {filteredItems.length === 0 ? (
+              <div style={{ textAlign: 'center', color: '#9ca3af', padding: '40px 24px', fontSize: 13 }}>
+                <i className="fa-solid fa-boxes" style={{ fontSize: 24, display: 'block', marginBottom: 8 }} />
+                {items.length === 0 ? 'No stock items yet — click "New Item"' : 'No items match your filter'}
+              </div>
+            ) : filteredItems.map(it => (
+              <div key={it.id} style={{ borderBottom: '1px solid #f3f4f6' }}>
+                <div style={{ display: 'flex', alignItems: 'center', padding: '12px 24px', gap: 10 }}>
+                  <button className={`si-expand-btn${expandedId === it.id ? ' expanded' : ''}`} onClick={() => setExpandedId(expandedId === it.id ? null : it.id)}>
+                    <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M5 3l4 4-4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
+                  </button>
+                  <div style={{ flex: 1, minWidth: 0, cursor: 'pointer' }} onClick={() => handleLoad(it)}>
+                    <div style={{ fontWeight: 600, fontSize: 13.5, color: '#111827', display: 'flex', alignItems: 'center', gap: 8 }}>
+                      {it.nameEn}
+                      <span className="si-badge si-badge-blue" style={{ fontSize: 10 }}>{it.id}</span>
+                    </div>
+                    <div style={{ fontSize: 12, color: '#6b7280', marginTop: 2, display: 'flex', gap: 12 }}>
+                      <span><span style={{ fontFamily: 'JetBrains Mono, monospace' }}>{it.skuCode}</span></span>
+                      <span>{it.stockGroup}</span>
+                      <span>{it.vatApplicability}</span>
+                      <span style={{ fontFamily: 'JetBrains Mono, monospace' }}>SAR {fmtSAR(it.stdSellingPrice)}</span>
+                    </div>
+                  </div>
+                  <button className="si-btn-danger" onClick={() => handleDelete(it.id)} title="Delete"><i className="fa-solid fa-trash" /></button>
+                  <button className="si-btn si-btn-sm" onClick={() => handleLoad(it)}><i className="fa-solid fa-arrow-right" /> Load</button>
+                </div>
+                {expandedId === it.id && (
+                  <div className="si-slide-down" style={{ padding: '0 24px 16px 56px', fontSize: 12.5, color: '#374151', display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px 16px' }}>
+                    <div><span style={{ color: '#6b7280' }}>Category: </span>{it.stockCategory}</div>
+                    <div><span style={{ color: '#6b7280' }}>Base UOM: </span>{it.baseUom}</div>
+                    <div><span style={{ color: '#6b7280' }}>Costing: </span>{it.costingMethod}</div>
+                    <div><span style={{ color: '#6b7280' }}>VAT: </span>{it.vatRate}%</div>
+                    <div><span style={{ color: '#6b7280' }}>Supply: </span>{it.supplyType}</div>
+                    <div><span style={{ color: '#6b7280' }}>Std Cost: </span><span className="font-mono">SAR {fmtSAR(it.stdCost)}</span></div>
+                    <div><span style={{ color: '#6b7280' }}>Wholesale: </span><span className="font-mono">SAR {fmtSAR(it.wholesaleRate)}</span></div>
+                    <div><span style={{ color: '#6b7280' }}>MRP: </span><span className="font-mono">SAR {fmtSAR(it.mrpRate)}</span></div>
+                    <div><span style={{ color: '#6b7280' }}>Reorder Level: </span>{it.reorderLevel} {it.baseUom}</div>
+                    <div><span style={{ color: '#6b7280' }}>Lead Time: </span>{it.leadTimeDays} days</div>
+                    <div><span style={{ color: '#6b7280' }}>Godowns: </span>{it.godowns.length} location{it.godowns.length !== 1 ? 's' : ''}</div>
+                    {it.godowns.length > 0 && (
+                      <div style={{ gridColumn: '1 / -1', borderTop: '1px dashed #e5e7eb', paddingTop: 8, marginTop: 4 }}>
+                        <span style={{ color: '#6b7280' }}>Total Stock: </span>
+                        <span className="font-mono" style={{ fontWeight: 600 }}>
+                          {it.godowns.reduce((s, r) => s + r.qty, 0).toLocaleString()} {it.baseUom}
+                        </span>
+                        <span style={{ marginLeft: 16, color: '#6b7280' }}>Total Value: </span>
+                        <span className="font-mono" style={{ fontWeight: 600 }}>
+                          SAR {fmtSAR(it.godowns.reduce((s, r) => s + r.qty * r.rate, 0))}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+
+          <div className="si-drawer-footer">
+            <span style={{ color: '#6b7280' }}>{filteredItems.length} of {items.length} items shown</span>
+          </div>
+        </>
+      )}
+
+      {view === 'form' && (
+      <>
       {/* ── Header ── */}
       <div className="si-header">
         <div className="si-header-left">
@@ -691,7 +799,7 @@ export default function StockItemPage() {
           </p>
         </div>
         <div className="si-header-right">
-          <button className="si-btn si-btn-sm" onClick={() => setDrawerOpen(true)}>
+          <button className="si-btn si-btn-sm" onClick={() => setView('list')}>
             <i className="fa-solid fa-list" /> Items
           </button>
           <button className="si-btn si-btn-sm" onClick={handleNew}>
@@ -1361,99 +1469,7 @@ export default function StockItemPage() {
           </div>
         </div>
       </div>
-
-      {/* ── Drawer ── */}
-      {drawerOpen && (
-        <>
-          <div className="si-drawer-backdrop" onClick={() => setDrawerOpen(false)} />
-          <div className="si-drawer">
-            <div className="si-drawer-header">
-              <div>
-                <div className="si-drawer-title"><i className="fa-solid fa-boxes" style={{ marginRight: 8, color: '#3b5bdb' }} />Saved Stock Items</div>
-                <div className="si-drawer-subtitle">{items.length} item{items.length !== 1 ? 's' : ''} in master — click to load</div>
-              </div>
-              <button className="si-btn si-btn-sm" onClick={() => setDrawerOpen(false)}>✕ Close</button>
-            </div>
-
-            <div className="si-drawer-filter">
-              <div className="si-field">
-                <label className="si-label"><span>Search</span></label>
-                <input className="si-input" placeholder="Name, SKU, barcode…" value={drawerSearch} onChange={e => setDrawerSearch(e.target.value)} autoFocus />
-              </div>
-              <div className="si-field">
-                <label className="si-label"><span>Group</span></label>
-                <Dropdown options={['All', ...groupNames]} value={drawerGroup} onChange={setDrawerGroup} placeholder="All Groups" />
-              </div>
-              <div className="si-field">
-                <label className="si-label"><span>Category</span></label>
-                <Dropdown options={['All', ...categoryNames]} value={drawerCategory} onChange={setDrawerCategory} placeholder="All Categories" />
-              </div>
-            </div>
-
-            <div className="si-drawer-body">
-              {filteredItems.length === 0 ? (
-                <div style={{ textAlign: 'center', color: '#9ca3af', padding: '40px 24px', fontSize: 13 }}>
-                  <i className="fa-solid fa-search" style={{ fontSize: 24, display: 'block', marginBottom: 8 }} />No items match your filter
-                </div>
-              ) : filteredItems.map(it => (
-                <div key={it.id} style={{ borderBottom: '1px solid #f3f4f6' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', padding: '12px 24px', gap: 10 }}>
-                    <button className={`si-expand-btn${expandedId === it.id ? ' expanded' : ''}`} onClick={() => setExpandedId(expandedId === it.id ? null : it.id)}>
-                      <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M5 3l4 4-4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
-                    </button>
-                    <div style={{ flex: 1, minWidth: 0, cursor: 'pointer' }} onClick={() => handleLoad(it)}>
-                      <div style={{ fontWeight: 600, fontSize: 13.5, color: '#111827', display: 'flex', alignItems: 'center', gap: 8 }}>
-                        {it.nameEn}
-                        <span className="si-badge si-badge-blue" style={{ fontSize: 10 }}>{it.id}</span>
-                        {form.id === it.id && <span className="si-badge si-badge-green" style={{ fontSize: 10 }}>Active</span>}
-                      </div>
-                      <div style={{ fontSize: 12, color: '#6b7280', marginTop: 2, display: 'flex', gap: 12 }}>
-                        <span><span style={{ fontFamily: 'JetBrains Mono, monospace' }}>{it.skuCode}</span></span>
-                        <span>{it.stockGroup}</span>
-                        <span>{it.vatApplicability}</span>
-                        <span style={{ fontFamily: 'JetBrains Mono, monospace' }}>SAR {fmtSAR(it.stdSellingPrice)}</span>
-                      </div>
-                    </div>
-                    <button className="si-btn-danger" onClick={() => handleDelete(it.id)} title="Delete"><i className="fa-solid fa-trash" /></button>
-                    <button className="si-btn si-btn-sm" onClick={() => handleLoad(it)}><i className="fa-solid fa-arrow-right" /> Load</button>
-                  </div>
-                  {expandedId === it.id && (
-                    <div className="si-slide-down" style={{ padding: '0 24px 16px 56px', fontSize: 12.5, color: '#374151', display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px 16px' }}>
-                      <div><span style={{ color: '#6b7280' }}>Category: </span>{it.stockCategory}</div>
-                      <div><span style={{ color: '#6b7280' }}>Base UOM: </span>{it.baseUom}</div>
-                      <div><span style={{ color: '#6b7280' }}>Costing: </span>{it.costingMethod}</div>
-                      <div><span style={{ color: '#6b7280' }}>VAT: </span>{it.vatRate}%</div>
-                      <div><span style={{ color: '#6b7280' }}>Supply: </span>{it.supplyType}</div>
-                      <div><span style={{ color: '#6b7280' }}>Std Cost: </span><span className="font-mono">SAR {fmtSAR(it.stdCost)}</span></div>
-                      <div><span style={{ color: '#6b7280' }}>Wholesale: </span><span className="font-mono">SAR {fmtSAR(it.wholesaleRate)}</span></div>
-                      <div><span style={{ color: '#6b7280' }}>MRP: </span><span className="font-mono">SAR {fmtSAR(it.mrpRate)}</span></div>
-                      <div><span style={{ color: '#6b7280' }}>Reorder Level: </span>{it.reorderLevel} {it.baseUom}</div>
-                      <div><span style={{ color: '#6b7280' }}>Lead Time: </span>{it.leadTimeDays} days</div>
-                      <div><span style={{ color: '#6b7280' }}>Godowns: </span>{it.godowns.length} location{it.godowns.length !== 1 ? 's' : ''}</div>
-                      {it.godowns.length > 0 && (
-                        <div style={{ gridColumn: '1 / -1', borderTop: '1px dashed #e5e7eb', paddingTop: 8, marginTop: 4 }}>
-                          <span style={{ color: '#6b7280' }}>Total Stock: </span>
-                          <span className="font-mono" style={{ fontWeight: 600 }}>
-                            {it.godowns.reduce((s, r) => s + r.qty, 0).toLocaleString()} {it.baseUom}
-                          </span>
-                          <span style={{ marginLeft: 16, color: '#6b7280' }}>Total Value: </span>
-                          <span className="font-mono" style={{ fontWeight: 600 }}>
-                            SAR {fmtSAR(it.godowns.reduce((s, r) => s + r.qty * r.rate, 0))}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-
-            <div className="si-drawer-footer">
-              <span style={{ color: '#6b7280' }}>{filteredItems.length} of {items.length} items shown</span>
-              <button className="si-btn si-btn-sm" onClick={exportCSV}><i className="fa-solid fa-file-csv" /> Export CSV</button>
-            </div>
-          </div>
-        </>
+      </>
       )}
 
       {/* ── Confirm Dialog ── */}
