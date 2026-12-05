@@ -9,7 +9,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { fetchSalesDocuments, upsertSalesDocument, deleteSalesDocument, type SalesDocRow } from '../lib/salesDocuments';
 import { nextDocumentNumber } from '../lib/numbering';
 import { fetchUserProfile } from '../lib/userProfiles';
-import { getEmployees, type Employee } from '../lib/db';
+import { loadEmployees, type Employee } from '../orgchart/OrgChartPage';
 
 /* ─── Types ─── */
 interface SOLine {
@@ -362,8 +362,12 @@ export default function SalesOrderPage() {
   const [items, setItems] = useState<StockItemRef[]>(loadStockItemRefs);
   const [warehouses, setWarehouses] = useState<WarehouseRef[]>(loadWarehouseRefs);
   const [customers, setCustomers] = useState<CustomerRef[]>(loadCustomerRefs);
-  const [employees, setEmployees] = useState<Employee[]>([]);
-  useEffect(() => { if (companyId) getEmployees(companyId).then(setEmployees); }, [companyId]);
+  const [employees, setEmployees] = useState<Employee[]>(loadEmployees);
+  useEffect(() => {
+    const onFocus = () => setEmployees(loadEmployees());
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, []);
   const scopedCustomers = isSalesman
     ? customers.filter(c => mySalesmanEmployeeId && c.salesman === mySalesmanEmployeeId)
     : customers;
@@ -372,7 +376,7 @@ export default function SalesOrderPage() {
   const [view, setView] = useState<'list' | 'form'>('list');
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState<SalesOrder>(() => blankSO([]));
-  const salesmanName = employees.find(e => e.id === customers.find(c => c.id === form.customerId)?.salesman)?.name_en || '';
+  const salesmanName = employees.find(e => e.id === customers.find(c => c.id === form.customerId)?.salesman)?.nameEn || '';
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [confirmId, setConfirmId] = useState<string | null>(null);
