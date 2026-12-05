@@ -9,6 +9,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { fetchSalesDocuments, upsertSalesDocument, deleteSalesDocument, type SalesDocRow } from '../lib/salesDocuments';
 import { nextDocumentNumber } from '../lib/numbering';
 import { fetchUserProfile } from '../lib/userProfiles';
+import { getEmployees, type Employee } from '../lib/db';
 
 /* ─── Types ─── */
 interface SOLine {
@@ -361,6 +362,8 @@ export default function SalesOrderPage() {
   const [items, setItems] = useState<StockItemRef[]>(loadStockItemRefs);
   const [warehouses, setWarehouses] = useState<WarehouseRef[]>(loadWarehouseRefs);
   const [customers, setCustomers] = useState<CustomerRef[]>(loadCustomerRefs);
+  const [employees, setEmployees] = useState<Employee[]>([]);
+  useEffect(() => { if (companyId) getEmployees(companyId).then(setEmployees); }, [companyId]);
   const scopedCustomers = isSalesman
     ? customers.filter(c => mySalesmanEmployeeId && c.salesman === mySalesmanEmployeeId)
     : customers;
@@ -369,6 +372,7 @@ export default function SalesOrderPage() {
   const [view, setView] = useState<'list' | 'form'>('list');
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState<SalesOrder>(() => blankSO([]));
+  const salesmanName = employees.find(e => e.id === customers.find(c => c.id === form.customerId)?.salesman)?.name_en || '';
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [confirmId, setConfirmId] = useState<string | null>(null);
@@ -759,9 +763,9 @@ export default function SalesOrderPage() {
             </div>
           </div>
           <div className="so-inline-row">
-            <label className="so-inline-label">Segment</label>
+            <label className="so-inline-label">Salesman</label>
             <div className="so-inline-value">
-              <input className="line-input" value={form.customerSegment} disabled placeholder="— set on Customer Master —" />
+              <input className="line-input" value={salesmanName} disabled placeholder="— set on Customer Master —" />
             </div>
           </div>
           <div className="so-inline-row">
@@ -774,24 +778,6 @@ export default function SalesOrderPage() {
             <label className="so-inline-label">Address</label>
             <div className="so-inline-value">
               <input className="line-input" value={form.customerAddress} disabled placeholder="— set on Customer Master —" />
-            </div>
-          </div>
-          <div className="so-inline-row">
-            <label className="so-inline-label">Contact person</label>
-            <div className="so-inline-value">
-              <input className="line-input" value={form.customerContact} onChange={e => setForm(f => ({ ...f, customerContact: e.target.value }))} />
-            </div>
-          </div>
-          <div className="so-inline-row">
-            <label className="so-inline-label">Email</label>
-            <div className="so-inline-value">
-              <input className="line-input" value={form.customerEmail} disabled placeholder="— set on Customer Master —" />
-            </div>
-          </div>
-          <div className="so-inline-row">
-            <label className="so-inline-label">Credit limit</label>
-            <div className="so-inline-value">
-              <input className="line-input" value={form.customerCreditLimit ? `SAR ${money(form.customerCreditLimit)} (balance ${money(form.customerBalance)})` : '—'} disabled />
             </div>
           </div>
         </div>
@@ -829,12 +815,6 @@ export default function SalesOrderPage() {
                   }}
                   placeholder={warehouses.length ? 'Select warehouse' : 'No warehouses set up yet'}
                 />
-              </div>
-            </div>
-            <div className="so-inline-row">
-              <label className="so-inline-label">Delivery address</label>
-              <div className="so-inline-value">
-                <input className="line-input" value={form.deliveryAddress} onChange={e => setForm(f => ({ ...f, deliveryAddress: e.target.value }))} placeholder="Street / area, city" />
               </div>
             </div>
             <div className="so-inline-row">
