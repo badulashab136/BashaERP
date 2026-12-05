@@ -290,7 +290,10 @@ function validateCR(v: string) { return /^\d{10}$/.test(v); }
 ═══════════════════════════════════════════════════════════ */
 export default function CompanyProfilePage() {
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState<TabKey>(1);
+  const [activeTab, setActiveTab] = useState<TabKey>(() => {
+    const t = Number(new URLSearchParams(window.location.search).get('tab'));
+    return (t >= 1 && t <= 6 ? t : 1) as TabKey;
+  });
   const [toast, setToast] = useState('');
   const [showToastFlag, setShowToastFlag] = useState(false);
   const [showA4, setShowA4] = useState(false);
@@ -1414,10 +1417,12 @@ export default function CompanyProfilePage() {
                 onChange={e => setEmpSearch(e.target.value)}
               />
             </div>
-            <select className="org-dept-filter" value={empDeptFilter} onChange={e => setEmpDeptFilter(e.target.value)}>
-              <option value="All">All Departments</option>
-              {DEPARTMENTS.map(d => <option key={d}>{d}</option>)}
-            </select>
+            <Dropdown
+              className="org-dept-filter"
+              value={empDeptFilter}
+              onChange={setEmpDeptFilter}
+              options={['All', ...DEPARTMENTS]}
+            />
             <div className="org-view-toggle">
               <button className={`org-view-btn${orgView==='list'?' active':''}`} onClick={() => setOrgView('list')}>
                 <i className="fa-solid fa-list" /> List

@@ -347,8 +347,8 @@ export default function OrgChartPage() {
                 <path d="M12 8v4M6 16v-4h12v4"/>
               </svg>
               <p>No employees found{deptFilter !== 'ALL' ? ` in ${deptFilter}` : ''}.</p>
-              <button className="oc-btn oc-btn-primary" onClick={() => navigate('/company')}>
-                Add employees in Team tab
+              <button className="oc-btn oc-btn-primary" onClick={() => navigate('/company?tab=4')}>
+                Add Employee (Company Profile)
               </button>
             </div>
           ) : (
@@ -391,8 +391,8 @@ export default function OrgChartPage() {
             <button className="oc-btn oc-btn-sm oc-btn-default" onClick={() => setInspectorOpen(true)}>
               Inspect
             </button>
-            <button className="oc-btn oc-btn-sm oc-btn-primary" onClick={() => navigate('/company')}>
-              Edit in Team Tab
+            <button className="oc-btn oc-btn-sm oc-btn-primary" onClick={() => navigate('/company?tab=4')}>
+              Edit in Company Profile
             </button>
             <button className="oc-btn oc-btn-sm oc-btn-default" onClick={() => setSelectedEmp(null)}>✕</button>
           </div>
@@ -495,8 +495,8 @@ export default function OrgChartPage() {
             </div>
 
             <div className="oc-drawer-footer">
-              <button className="oc-btn oc-btn-primary" onClick={() => navigate('/company')}>
-                Edit in Team Tab
+              <button className="oc-btn oc-btn-primary" onClick={() => navigate('/company?tab=4')}>
+                Edit in Company Profile
               </button>
             </div>
           </aside>

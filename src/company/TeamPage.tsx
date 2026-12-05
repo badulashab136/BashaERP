@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useCompany } from './CompanyContext';
 import { getCompanyMembers, inviteCompanyMember, type CompanyMember } from '../lib/db';
 import { fetchAllUserProfiles, setSalesmanEmployeeId } from '../lib/userProfiles';
@@ -21,6 +22,7 @@ function loadSalesmanOptions(): SalesmanOption[] {
 }
 
 export default function TeamPage() {
+  const navigate = useNavigate();
   const { company } = useCompany();
   const companyId = company?.companyId ?? null;
 
@@ -173,7 +175,12 @@ export default function TeamPage() {
         </table>
       )}
       {salesmanOptions.length === 0 && (
-        <p className="team-hint">No Sales/Customer Care employees found yet — add them under HR → Org Chart to link a salesman.</p>
+        <p className="team-hint">
+          No Sales/Customer Care employees found yet —{' '}
+          <button type="button" className="team-hint-link" onClick={() => navigate('/company?tab=4')}>
+            add one in Company Profile → Team & Org Chart
+          </button>.
+        </p>
       )}
     </div>
   );
