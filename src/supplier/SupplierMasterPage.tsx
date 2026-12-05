@@ -12,7 +12,7 @@ interface FileItem { id: string; name: string; }
 interface VendorLookup { id: string; code: string; nameEn: string; active: boolean; }
 
 /* ── persisted supplier record (the full form, one per supplier) ── */
-interface SupplierRecord {
+export interface SupplierRecord {
   id: string;
   nameEn: string; nameAr: string; accountCode: string; cr: string; unified: string; vat: string; zatcaName: string;
   vendorCategory: string; vendorGroup: string; sinceDate: string;
@@ -24,11 +24,11 @@ interface SupplierRecord {
 
 const SUPPLIER_STORAGE = 'ksa_erp_suppliers_v1';
 
-function loadSuppliers(): SupplierRecord[] {
+export function loadSuppliers(): SupplierRecord[] {
   try { const d = localStorage.getItem(SUPPLIER_STORAGE); if (d) return JSON.parse(d); } catch {}
   return [];
 }
-function saveSuppliers(list: SupplierRecord[]) {
+export function saveSuppliers(list: SupplierRecord[]) {
   try { localStorage.setItem(SUPPLIER_STORAGE, JSON.stringify(list)); } catch {}
 }
 function supplierUid() { return newRowId(); }

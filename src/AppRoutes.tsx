@@ -4,6 +4,7 @@ import DashboardPage from './dashboard/DashboardPage';
 import CompanyProfilePage from './company/CompanyProfilePage';
 import TeamPage from './company/TeamPage';
 import BusinessMastersPage from './masters/BusinessMastersPage';
+import ImportDataPage from './masters/ImportDataPage';
 import AccountsPage from './accounts/AccountsPage';
 import VATReturnPage from './accounting/VATReturnPage';
 import ARAPAgingPage from './accounting/ARAPAgingPage';
@@ -32,6 +33,7 @@ export function AppRoutes() {
         <Route path="/company"       element={<CompanyProfilePage />} />
         <Route path="/team"          element={<TeamPage />} />
         <Route path="/masters"       element={<BusinessMastersPage />} />
+        <Route path="/import-data"   element={<ImportDataPage />} />
         <Route path="/customer"      element={<Navigate to="/masters" replace />} />
         <Route path="/supplier"      element={<Navigate to="/masters" replace />} />
         <Route path="/accounts"      element={<AccountsPage />} />

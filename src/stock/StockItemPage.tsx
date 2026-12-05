@@ -19,7 +19,7 @@ interface GodownRow {
   rate: number;
 }
 
-interface StockItem {
+export interface StockItem {
   id: string;
   nameEn: string;
   nameAr: string;
@@ -237,7 +237,7 @@ function loadWarehouseRefs(): WarehouseRef[] {
   return [];
 }
 
-function loadItems(): StockItem[] {
+export function loadItems(): StockItem[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) return JSON.parse(raw);
@@ -246,7 +246,7 @@ function loadItems(): StockItem[] {
   return INITIAL_KSA_ITEMS;
 }
 
-function saveItems(items: StockItem[]) {
+export function saveItems(items: StockItem[]) {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
 }
 

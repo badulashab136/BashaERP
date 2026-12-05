@@ -68,11 +68,11 @@ export function roleLabel(role: string | null | undefined): string {
 // DispatchManagementPage checks individually per tab.
 const SALES_SCREENS = ['salesorder', 'stockonhand', 'inventory', 'customerstatement', 'pricelist', 'dispatch', 'dispatchmanagement'];
 const SALES_MANAGER_SCREENS = [
-  'customer', 'businessmasters', 'salesorder', 'deliverynote', 'salesinvoice', 'creditnote', 'stockonhand', 'inventory',
+  'customer', 'businessmasters', 'importdata', 'salesorder', 'deliverynote', 'salesinvoice', 'creditnote', 'stockonhand', 'inventory',
   'customerstatement', 'pricelist', 'costofsales', 'dispatch', 'driverperformance', 'driver', 'dispatchmanagement',
 ];
-const PURCHASING_SCREENS = ['purchasing', 'purchaseorder', 'goodsintransit', 'grn', 'purchaseinvoice', 'supplier', 'stockitem', 'businessmasters'];
-const INVENTORY_SCREENS = ['stockonhand', 'stockposition', 'stockadjustment', 'stockitem', 'inventory', 'businessmasters'];
+const PURCHASING_SCREENS = ['purchasing', 'purchaseorder', 'goodsintransit', 'grn', 'purchaseinvoice', 'supplier', 'stockitem', 'businessmasters', 'importdata'];
+const INVENTORY_SCREENS = ['stockonhand', 'stockposition', 'stockadjustment', 'stockitem', 'inventory', 'businessmasters', 'importdata'];
 const ACCOUNTANT_SCREENS = ['accounts', 'vatreturn', 'arapaging', 'receiptvoucher', 'paymentvoucher', 'company', 'customerstatement', 'costofsales'];
 const VIEWER_SCREENS = [
   'customer', 'supplier', 'stockitem', 'businessmasters', 'stockonhand', 'stockposition', 'inventory',

@@ -23,7 +23,7 @@ interface CreditLimitLogEntry {
 /* ── persisted customer record (the full form, one per customer) ──
    Mirrors Supplier Master's storage pattern so Sales Order has a real
    customer list to pick from, the same way Purchase Order picks suppliers. */
-interface CustomerRecord {
+export interface CustomerRecord {
   id: string;
   nameEn: string; nameAr: string; accountCode: string; cr: string; unified: string; vat: string; zatcaName: string;
   sinceDate: string; salesman: string;
@@ -41,11 +41,11 @@ interface CustomerRecord {
 }
 
 const CUSTOMER_STORAGE = 'ksa_erp_customers_v1';
-function loadCustomers(): CustomerRecord[] {
+export function loadCustomers(): CustomerRecord[] {
   try { const d = localStorage.getItem(CUSTOMER_STORAGE); if (d) return JSON.parse(d); } catch {}
   return [];
 }
-function saveCustomers(list: CustomerRecord[]) {
+export function saveCustomers(list: CustomerRecord[]) {
   try { localStorage.setItem(CUSTOMER_STORAGE, JSON.stringify(list)); } catch {}
 }
 function customerUid() { return newRowId(); }
