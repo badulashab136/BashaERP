@@ -22,8 +22,9 @@
 
 /* Colored card header + inline label/value rows — Supplier details, PO info,
    Delivery & terms. Scoped to this page only. */
-.so-edit-view .minimal-card.so-card-colored { padding: 0; overflow: hidden; }
+.so-edit-view .minimal-card.so-card-colored { padding: 0; }
 .so-edit-view .so-card-header {
+  border-radius: 14px 14px 0 0;
   display: flex;
   align-items: center;
   gap: 8px;
