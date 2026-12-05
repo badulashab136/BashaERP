@@ -607,6 +607,8 @@ export default function CustomerMasterPage() {
       navigate('/sales-order');
     } else if (returnTo === 'sales-invoice') {
       navigate('/sales-invoice');
+    } else if (returnTo === 'delivery-note') {
+      navigate('/delivery-note');
     } else {
       showToast(editingId ? 'Customer updated' : 'Customer added');
       setView('list');

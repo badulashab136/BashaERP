@@ -2,8 +2,12 @@ import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import './DeliveryNotePage.css';
 import Dropdown from '../components/Dropdown';
+import SearchableDropdown from '../components/SearchableDropdown';
 import { loadCompanyHeader, loadApprovalRulesCache } from '../company/CompanyProfilePage';
 import { useCompany } from '../company/CompanyContext';
+import { useAuth } from '../auth/AuthProvider';
+import { fetchUserProfile } from '../lib/userProfiles';
+import { loadEmployees, type Employee } from '../orgchart/OrgChartPage';
 import { fetchSalesDocuments, upsertSalesDocument, deleteSalesDocument, type SalesDocRow } from '../lib/salesDocuments';
 import { nextDocumentNumber } from '../lib/numbering';
 
@@ -74,7 +78,56 @@ interface SORef {
 const DN_STORAGE = 'ksa_erp_delivery_notes_v1';
 const SO_STORAGE = 'ksa_erp_sales_orders_v1';
 const WH_STORAGE = 'ksa_erp_warehouses_v1';
+const CUSTOMER_STORAGE = 'ksa_erp_customers_v1';
+const ITEM_STORAGE = 'tallyprime_ksa_stock_items_v2';
 const STATUSES: DNStatus[] = ['Draft', 'Pending Approval', 'Approved', 'Rejected', 'Cancelled'];
+
+/* ─── Direct Delivery Note (no SO behind it) — customer & item master refs ─── */
+interface CustomerRef {
+  id: string; nameEn: string; segment: string; vat: string; cr: string; address: string; salesman: string;
+  contacts: { name: string; phone: string; email: string; primary: boolean }[];
+}
+interface StockItemRef { id: string; nameEn: string; skuCode: string; baseUom: string; stdSellingPrice: number; wholesaleRate: number; }
+
+function composeAddress(c: any): string {
+  const parts = [[c.bldgNo, c.street].filter(Boolean).join(' '), c.district, c.city, c.region, c.postal].filter((p: string) => p && p.trim());
+  return parts.join(', ');
+}
+function loadCustomerRefs(): CustomerRef[] {
+  try {
+    const raw = localStorage.getItem(CUSTOMER_STORAGE);
+    if (raw) {
+      const data = JSON.parse(raw);
+      if (Array.isArray(data)) {
+        return data.map((c: any) => ({
+          id: c.id, nameEn: c.nameEn, segment: c.segment || '', vat: c.vat, cr: c.cr,
+          address: composeAddress(c), salesman: c.salesman || '',
+          contacts: Array.isArray(c.contacts) ? c.contacts : [],
+        }));
+      }
+    }
+  } catch {}
+  return [];
+}
+function customerPrimaryContact(c: CustomerRef): { name: string; phone: string; email: string } {
+  const primary = c.contacts.find(x => x.primary) || c.contacts[0];
+  return { name: primary?.name || '', phone: primary?.phone || '', email: primary?.email || '' };
+}
+function loadStockItemRefs(): StockItemRef[] {
+  try {
+    const raw = localStorage.getItem(ITEM_STORAGE);
+    if (raw) {
+      const data = JSON.parse(raw);
+      if (Array.isArray(data)) {
+        return data.map((it: any) => ({
+          id: it.id, nameEn: it.nameEn, skuCode: it.skuCode, baseUom: it.baseUom,
+          stdSellingPrice: it.stdSellingPrice || 0, wholesaleRate: it.wholesaleRate || 0,
+        }));
+      }
+    }
+  } catch {}
+  return [];
+}
 
 /* Dispatch hand-off: a `dispatches` row is now created automatically, exactly
    once, by the `create_dispatch_from_delivery_note` Postgres trigger the
@@ -146,6 +199,11 @@ function buildLinesFromSO(so: SORef, excludeDnId: string | undefined, allDns: De
       orderedQty: l.qty, previouslyDelivered: prev, deliveredQty: balance, price: l.price, remarks: '',
     };
   });
+}
+
+/** A manually-added line for a Direct Delivery Note — no SO quantity to reconcile against. */
+function blankDNLine(): DNLine {
+  return { id: lineUid(), itemId: '', description: '', code: '', unit: '', orderedQty: 0, previouslyDelivered: 0, deliveredQty: 0, price: 0, remarks: '' };
 }
 
 function blankDN(list: DeliveryNote[]): DeliveryNote {
@@ -262,6 +320,7 @@ function loadLinkedInvoices(dnId: string): LinkedDoc[] {
 export default function DeliveryNotePage() {
   const { company: activeCompany } = useCompany();
   const companyId = activeCompany?.companyId ?? null;
+  const { session } = useAuth();
   const [dns, setDns] = useState<DeliveryNote[]>(loadDNs);
   const [eligibleSOs, setEligibleSOs] = useState<SORef[]>(loadEligibleSOs);
   const [warehouses, setWarehouses] = useState<WarehouseRef[]>(loadWarehouseRefs);
@@ -270,6 +329,29 @@ export default function DeliveryNotePage() {
   const [view, setView] = useState<'list' | 'form'>('list');
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState<DeliveryNote>(() => blankDN([]));
+  // 'so' = raised against an Approved Sales Order (existing flow, unchanged).
+  // 'direct' = Direct Delivery Note — customer and line items picked right here, no SO required.
+  const [mode, setMode] = useState<'so' | 'direct'>('so');
+  const [customers, setCustomers] = useState<CustomerRef[]>(loadCustomerRefs);
+  const [items, setItems] = useState<StockItemRef[]>(loadStockItemRefs);
+  const [employees, setEmployees] = useState<Employee[]>(loadEmployees);
+  // A Salesman only sees/picks customers linked to their own salesman record
+  // (set by an admin on the Team & Roles page) — same scoping as Sales Order/Invoice.
+  const isSalesman = activeCompany?.role === 'sales';
+  const [mySalesmanEmployeeId, setMySalesmanEmployeeId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!companyId || !isSalesman || !session?.user.id) return;
+    let active = true;
+    (async () => {
+      const profile = await fetchUserProfile(companyId, session.user.id);
+      if (active) setMySalesmanEmployeeId(profile?.salesmanEmployeeId || null);
+    })();
+    return () => { active = false; };
+  }, [companyId, isSalesman, session?.user.id]);
+  const scopedCustomers = isSalesman
+    ? customers.filter(c => mySalesmanEmployeeId && c.salesman === mySalesmanEmployeeId)
+    : customers;
+  const salesmanName = employees.find(e => e.id === customers.find(c => c.id === form.customerId)?.salesman)?.nameEn || '';
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [confirmId, setConfirmId] = useState<string | null>(null);
@@ -286,6 +368,9 @@ export default function DeliveryNotePage() {
     setEligibleSOs(loadEligibleSOs());
     setWarehouses(loadWarehouseRefs());
     setApproverNames(loadApproverNames());
+    setCustomers(loadCustomerRefs());
+    setItems(loadStockItemRefs());
+    setEmployees(loadEmployees());
   }, [view]);
 
   // Real data lives in `sales_documents` (doc_type='delivery_note'), scoped to the
@@ -358,12 +443,26 @@ export default function DeliveryNotePage() {
   function openNew() {
     setForm(blankDN(dns));
     setEditing(false);
+    setMode('so');
     setView('form');
   }
   function openEdit(d: DeliveryNote) {
     setForm({ ...d, lines: d.lines.map(l => ({ ...l })) });
     setEditing(true);
+    setMode(d.soId ? 'so' : 'direct');
     setView('form');
+  }
+
+  function switchMode(next: 'so' | 'direct') {
+    if (next === mode) return;
+    setMode(next);
+    setForm(f => ({
+      ...f,
+      soId: '', soNumber: '',
+      customerName: '', customerId: null, customerSegment: '', customerVat: '', customerCr: '', customerAddress: '',
+      customerContact: '', customerPhone: '', customerEmail: '',
+      lines: next === 'direct' ? [blankDNLine()] : [],
+    }));
   }
 
   function selectSO(soNumber: string) {
@@ -380,7 +479,47 @@ export default function DeliveryNotePage() {
     }));
   }
 
-  function setLineField(lineId: string, field: 'deliveredQty' | 'remarks', value: number | string) {
+  /** Direct Delivery Note only — picking a customer directly (no SO behind it). */
+  function selectCustomerDirect(name: string) {
+    const match = scopedCustomers.find(c => c.nameEn === name);
+    if (!match) {
+      setForm(f => ({ ...f, customerName: name, customerId: null }));
+      return;
+    }
+    const c = customerPrimaryContact(match);
+    setForm(f => ({
+      ...f,
+      customerName: match.nameEn, customerId: match.id, customerSegment: match.segment, customerVat: match.vat,
+      customerCr: match.cr, customerAddress: match.address, customerContact: c.name, customerPhone: c.phone, customerEmail: c.email,
+    }));
+  }
+
+  /** Direct Delivery Note only — picking a stock item directly on a line, with the
+   *  same auto-fill + auto-append-blank-row behavior as Sales Order/Invoice. */
+  function setLineItemDirect(lineId: string, description: string) {
+    const item = items.find(i => i.nameEn === description);
+    setForm(f => {
+      const isLastRow = f.lines[f.lines.length - 1]?.id === lineId;
+      const nextLines = f.lines.map(l => l.id === lineId ? {
+        ...l,
+        itemId: item ? item.id : '',
+        description,
+        code: item ? item.skuCode : l.code,
+        unit: item ? item.baseUom : l.unit,
+        price: item ? (item.stdSellingPrice || item.wholesaleRate || l.price) : l.price,
+      } : l);
+      if (item && isLastRow) nextLines.push(blankDNLine());
+      return { ...f, lines: nextLines };
+    });
+  }
+  function removeDirectLine(lineId: string) {
+    setForm(f => {
+      const remaining = f.lines.filter(l => l.id !== lineId);
+      return { ...f, lines: remaining.length ? remaining : [blankDNLine()] };
+    });
+  }
+
+  function setLineField(lineId: string, field: 'deliveredQty' | 'price' | 'remarks', value: number | string) {
     setForm(f => ({ ...f, lines: f.lines.map(l => l.id === lineId ? { ...l, [field]: value } : l) }));
   }
 
@@ -391,7 +530,8 @@ export default function DeliveryNotePage() {
   }
 
   async function saveForm() {
-    if (!form.soId) return;
+    if (mode === 'so' && !form.soId) return;
+    if (mode === 'direct' && !form.customerName.trim()) return;
     const dnNumber = (!editing && companyId && await nextDocumentNumber(companyId, 'delivery_note', 'DN-')) || form.dnNumber;
     const finalForm: DeliveryNote = { ...form, dnNumber };
     setDns(prev => {
@@ -405,7 +545,8 @@ export default function DeliveryNotePage() {
   }
 
   async function confirmDeliveryAction() {
-    if (!form.soId) return;
+    if (mode === 'so' && !form.soId) return;
+    if (mode === 'direct' && !form.customerName.trim()) return;
     const dnNumber = (!editing && companyId && await nextDocumentNumber(companyId, 'delivery_note', 'DN-')) || form.dnNumber;
     const updatedForm: DeliveryNote = { ...form, dnNumber, status: 'Pending Approval' };
     setForm(updatedForm);
@@ -478,7 +619,7 @@ export default function DeliveryNotePage() {
         <div className="dn-header">
           <div>
             <div className="dn-title">Delivery Notes</div>
-            <div className="dn-subtitle">إشعارات التسليم · Record goods delivered against approved sales orders</div>
+            <div className="dn-subtitle">إشعارات التسليم · Record goods delivered, against a sales order or direct</div>
           </div>
           <button className="btn-primary" onClick={openNew}>
             <i className="fa-solid fa-plus" style={{ marginRight: 7 }} />New Delivery Note
@@ -598,6 +739,15 @@ export default function DeliveryNotePage() {
         </div>
       </div>
 
+      <div className="dn-mode-toggle">
+        <button type="button" className={`dn-mode-btn${mode === 'so' ? ' active' : ''}`} onClick={() => switchMode('so')}>
+          <i className="fa-solid fa-file-signature" /> From Sales Order
+        </button>
+        <button type="button" className={`dn-mode-btn${mode === 'direct' ? ' active' : ''}`} onClick={() => switchMode('direct')}>
+          <i className="fa-solid fa-bolt" /> Direct Delivery (no SO)
+        </button>
+      </div>
+
       <div className="dn-split-layout">
       <div className="dn-split-left">
       {/* Customer details */}
@@ -605,19 +755,30 @@ export default function DeliveryNotePage() {
         <div className="dn-card-header">
           <i className="fa-solid fa-user" />
           <span>Customer details</span>
-          <span className="dn-card-header-hint">Auto-fills from the selected SO</span>
+          <span className="dn-card-header-hint">{mode === 'direct' ? 'Pick or add a customer directly' : 'Auto-fills from the selected SO'}</span>
         </div>
         <div className="dn-card-body dn-inline-rows">
           <div className="dn-inline-row">
             <label className="dn-inline-label">Customer</label>
             <div className="dn-inline-value">
-              <input className="line-input" value={form.customerName} disabled placeholder="— pick an SO —" />
+              {mode === 'direct' ? (
+                <SearchableDropdown
+                  options={scopedCustomers.map(c => c.nameEn)}
+                  value={form.customerName}
+                  onChange={selectCustomerDirect}
+                  placeholder="Search or add a customer"
+                  emptyLabel="No matching customer"
+                  onAddNew={v => navigate(`/customer?quickAdd=${encodeURIComponent(v)}&returnTo=delivery-note`)}
+                />
+              ) : (
+                <input className="line-input" value={form.customerName} disabled placeholder="— pick an SO —" />
+              )}
             </div>
           </div>
           <div className="dn-inline-row">
-            <label className="dn-inline-label">Segment</label>
+            <label className="dn-inline-label">Salesman</label>
             <div className="dn-inline-value">
-              <input className="line-input" value={form.customerSegment} disabled placeholder="— set on Customer Master —" />
+              <input className="line-input" value={salesmanName} disabled placeholder="— set on Customer Master —" />
             </div>
           </div>
           <div className="dn-inline-row">
@@ -630,12 +791,6 @@ export default function DeliveryNotePage() {
             <label className="dn-inline-label">Address</label>
             <div className="dn-inline-value">
               <input className="line-input" value={form.customerAddress} disabled placeholder="— set on Customer Master —" />
-            </div>
-          </div>
-          <div className="dn-inline-row">
-            <label className="dn-inline-label">Contact person</label>
-            <div className="dn-inline-value">
-              <input className="line-input" value={form.customerContact} disabled placeholder="— set on Customer Master —" />
             </div>
           </div>
         </div>
@@ -661,17 +816,19 @@ export default function DeliveryNotePage() {
                 <input className="line-input" type="date" value={form.dnDate} onChange={e => setForm(f => ({ ...f, dnDate: e.target.value }))} />
               </div>
             </div>
-            <div className="dn-inline-row">
-              <label className="dn-inline-label">Against SO *</label>
-              <div className="dn-inline-value">
-                <Dropdown
-                  options={eligibleSOs.map(s => s.soNumber)}
-                  value={form.soNumber}
-                  onChange={selectSO}
-                  placeholder={eligibleSOs.length ? 'Select an approved SO' : 'No approved SOs yet'}
-                />
+            {mode === 'so' && (
+              <div className="dn-inline-row">
+                <label className="dn-inline-label">Against SO *</label>
+                <div className="dn-inline-value">
+                  <Dropdown
+                    options={eligibleSOs.map(s => s.soNumber)}
+                    value={form.soNumber}
+                    onChange={selectSO}
+                    placeholder={eligibleSOs.length ? 'Select an approved SO' : 'No approved SOs yet'}
+                  />
+                </div>
               </div>
-            </div>
+            )}
             <div className="dn-inline-row">
               <label className="dn-inline-label">Delivered from</label>
               <div className="dn-inline-value">
@@ -704,21 +861,35 @@ export default function DeliveryNotePage() {
         <div className="dn-lines-table-wrap">
           <table className="dn-lines-table">
             <thead>
-              <tr>
-                <th style={{ width: 28 }}>#</th>
-                <th style={{ width: 90 }}>Code</th>
-                <th>Description</th>
-                <th style={{ width: 70 }}>Unit</th>
-                <th style={{ width: 80 }}>Ordered</th>
-                <th style={{ width: 90 }}>Prev. Delivered</th>
-                <th style={{ width: 90 }}>Delivered Now</th>
-                <th style={{ width: 80 }}>Balance</th>
-                <th style={{ width: 100, textAlign: 'right' }}>Value</th>
-                <th>Remarks</th>
-              </tr>
+              {mode === 'so' ? (
+                <tr>
+                  <th style={{ width: 28 }}>#</th>
+                  <th style={{ width: 90 }}>Code</th>
+                  <th>Description</th>
+                  <th style={{ width: 70 }}>Unit</th>
+                  <th style={{ width: 80 }}>Ordered</th>
+                  <th style={{ width: 90 }}>Prev. Delivered</th>
+                  <th style={{ width: 90 }}>Delivered Now</th>
+                  <th style={{ width: 80 }}>Balance</th>
+                  <th style={{ width: 100, textAlign: 'right' }}>Value</th>
+                  <th>Remarks</th>
+                </tr>
+              ) : (
+                <tr>
+                  <th style={{ width: 28 }}>#</th>
+                  <th style={{ width: 90 }}>Code</th>
+                  <th>Description</th>
+                  <th style={{ width: 70 }}>Unit</th>
+                  <th style={{ width: 90 }}>Qty</th>
+                  <th style={{ width: 90 }}>Price</th>
+                  <th style={{ width: 100, textAlign: 'right' }}>Value</th>
+                  <th>Remarks</th>
+                  <th style={{ width: 32 }}></th>
+                </tr>
+              )}
             </thead>
             <tbody>
-              {form.lines.map((l, idx) => {
+              {mode === 'so' ? form.lines.map((l, idx) => {
                 const balance = Math.max(0, l.orderedQty - l.previouslyDelivered - (l.deliveredQty || 0));
                 return (
                   <tr key={l.id}>
@@ -734,9 +905,31 @@ export default function DeliveryNotePage() {
                     <td><input className="dn-mini-input" style={{ width: '100%' }} value={l.remarks} onChange={e => setLineField(l.id, 'remarks', e.target.value)} placeholder="Optional" /></td>
                   </tr>
                 );
-              })}
+              }) : form.lines.map((l, idx) => (
+                <tr key={l.id}>
+                  <td className="dn-cell-muted">{idx + 1}</td>
+                  <td className="dn-cell-muted">{l.code || '—'}</td>
+                  <td>
+                    <SearchableDropdown
+                      options={items.map(i => i.nameEn)}
+                      value={l.description}
+                      onChange={v => setLineItemDirect(l.id, v)}
+                      placeholder={items.length ? 'Search or add item' : 'No stock items set up yet'}
+                      allowFreeText={false}
+                      emptyLabel="No matching stock item"
+                      onAddNew={v => navigate(`/stockitem?quickAdd=${encodeURIComponent(v)}&returnTo=delivery-note`)}
+                    />
+                  </td>
+                  <td className="dn-cell-muted">{l.unit || '—'}</td>
+                  <td><input className="dn-mini-input" type="number" min="0" value={l.deliveredQty === 0 ? '' : l.deliveredQty} onChange={e => setLineField(l.id, 'deliveredQty', e.target.value === '' ? 0 : parseFloat(e.target.value) || 0)} /></td>
+                  <td><input className="dn-mini-input" type="number" min="0" step="0.01" value={l.price === 0 ? '' : l.price} onChange={e => setLineField(l.id, 'price', e.target.value === '' ? 0 : parseFloat(e.target.value) || 0)} /></td>
+                  <td className="dn-cell-strong" style={{ textAlign: 'right' }}>{money(lineValue(l))}</td>
+                  <td><input className="dn-mini-input" style={{ width: '100%' }} value={l.remarks} onChange={e => setLineField(l.id, 'remarks', e.target.value)} placeholder="Optional" /></td>
+                  <td><button type="button" className="dn-action-btn danger" onClick={() => removeDirectLine(l.id)} title="Remove"><i className="fa-solid fa-xmark" /></button></td>
+                </tr>
+              ))}
               {form.lines.length === 0 && (
-                <tr><td colSpan={10} className="dn-empty-row">Pick an SO above to bring in its items</td></tr>
+                <tr><td colSpan={mode === 'so' ? 10 : 9} className="dn-empty-row">{mode === 'so' ? 'Pick an SO above to bring in its items' : 'Add a line item above'}</td></tr>
               )}
             </tbody>
           </table>

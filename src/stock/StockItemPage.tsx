@@ -601,6 +601,10 @@ export default function StockItemPage() {
       navigate('/purchase-invoice');
       return;
     }
+    if (returnToRef.current === 'delivery-note') {
+      navigate('/delivery-note');
+      return;
+    }
     toast(isEditing ? `✓ ${form.nameEn} updated` : `✓ ${form.nameEn} saved`);
     setIsEditing(false);
     setForm({ ...BLANK_ITEM });

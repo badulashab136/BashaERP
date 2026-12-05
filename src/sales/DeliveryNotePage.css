@@ -43,6 +43,27 @@
 }
 .dn-edit-view .dn-card-body { padding: 14px 16px; }
 
+.dn-mode-toggle {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.dn-mode-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid #e5e7eb;
+  background: #fff;
+  border-radius: 10px;
+  padding: 9px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #6b7280;
+  cursor: pointer;
+  font-family: inherit;
+}
+.dn-mode-btn.active { background: #eef2ff; border-color: #c7d2fe; color: #4338ca; }
+
 .dn-edit-view .dn-inline-rows { display: flex; flex-direction: column; }
 .dn-edit-view .dn-inline-row {
   display: flex;
