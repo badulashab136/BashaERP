@@ -47,11 +47,11 @@ export function trailingMonthKeys(count: number): string[] {
 
 export type Bucket = 'current' | 'd1_30' | 'd31_60' | 'd61_90' | 'd90_plus';
 export const BUCKET_DEFS: { key: Bucket; label: string }[] = [
-  { key: 'current', label: 'Current' },
-  { key: 'd1_30', label: '1-30 Days' },
-  { key: 'd31_60', label: '31-60 Days' },
-  { key: 'd61_90', label: '61-90 Days' },
-  { key: 'd90_plus', label: '90+ Days' },
+  { key: 'current', label: 'Not Late' },
+  { key: 'd1_30', label: '1-30 Days Late' },
+  { key: 'd31_60', label: '31-60 Days Late' },
+  { key: 'd61_90', label: '61-90 Days Late' },
+  { key: 'd90_plus', label: '90+ Days Late' },
 ];
 export function daysOverdue(dueDate: string | null, asOf: Date): number {
   if (!dueDate) return 0;

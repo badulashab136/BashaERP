@@ -55,10 +55,14 @@
 }
 .arap-summary-label { font-size: 11px; color: #6b7280; margin-bottom: 4px; }
 .arap-summary-value { font-size: 17px; font-weight: 700; color: #111827; }
+.arap-summary-info { background: #eff6ff; border-color: #dbeafe; }
+.arap-summary-info .arap-summary-value { color: #1e40af; }
+.arap-summary-warning { background: #fffbeb; border-color: #fde68a; }
+.arap-summary-warning .arap-summary-value { color: #92400e; }
 .arap-summary-danger { background: #fef2f2; border-color: #fecaca; }
 .arap-summary-danger .arap-summary-value { color: #b91c1c; }
-.arap-summary-total { background: #eff6ff; border-color: #dbeafe; }
-.arap-summary-total .arap-summary-value { color: #1e40af; }
+.arap-summary-total { background: #f3f4f6; border-color: #e5e7eb; }
+.arap-summary-total .arap-summary-value { color: #111827; }
 
 .minimal-card.arap-card {
   background: #fff;
@@ -87,6 +91,7 @@
 .arap-cell-strong { font-weight: 600; color: #111827; }
 .arap-zero { color: #d1d5db; }
 
+.arap-row-info td { background: #eff6ff; }
 .arap-row-warning td { background: #fffbeb; }
 .arap-row-danger td { background: #fef2f2; }
 

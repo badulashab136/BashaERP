@@ -18,12 +18,29 @@ function invoiceTotal(lines: Line[]) { return lines.reduce((s, l) => l.itemId ? 
 
 type Bucket = 'current' | 'd1_30' | 'd31_60' | 'd61_90' | 'd90_plus';
 const BUCKET_DEFS: { key: Bucket; label: string }[] = [
-  { key: 'current', label: 'Current' },
-  { key: 'd1_30', label: '1-30 Days' },
-  { key: 'd31_60', label: '31-60 Days' },
-  { key: 'd61_90', label: '61-90 Days' },
-  { key: 'd90_plus', label: '90+ Days' },
+  { key: 'current', label: 'Not Late' },
+  { key: 'd1_30', label: '1-30 Days Late' },
+  { key: 'd31_60', label: '31-60 Days Late' },
+  { key: 'd61_90', label: '61-90 Days Late' },
+  { key: 'd90_plus', label: '90+ Days Late' },
 ];
+/** Worst (highest) non-zero bucket for a party row — drives both the row tint
+ *  and which severity class a summary card gets. */
+function worstBucket(buckets: Record<Bucket, number>): Bucket {
+  if (buckets.d90_plus > 0.004) return 'd90_plus';
+  if (buckets.d61_90 > 0.004) return 'd61_90';
+  if (buckets.d31_60 > 0.004) return 'd31_60';
+  if (buckets.d1_30 > 0.004) return 'd1_30';
+  return 'current';
+}
+const BUCKET_ROW_CLASS: Record<Bucket, string> = {
+  current: '', d1_30: 'arap-row-info', d31_60: 'arap-row-warning',
+  d61_90: 'arap-row-danger', d90_plus: 'arap-row-danger',
+};
+const BUCKET_CARD_CLASS: Record<Bucket, string> = {
+  current: '', d1_30: 'arap-summary-info', d31_60: 'arap-summary-warning',
+  d61_90: 'arap-summary-danger', d90_plus: 'arap-summary-danger',
+};
 
 function daysOverdue(dueDate: string | null, asOf: Date): number {
   if (!dueDate) return 0;
@@ -131,7 +148,7 @@ export default function ARAPAgingPage() {
 
       <div className="arap-summary-row">
         {BUCKET_DEFS.map(b => (
-          <div key={b.key} className={`arap-summary-card${b.key === 'd90_plus' && totals.byBucket[b.key] > 0 ? ' arap-summary-danger' : ''}`}>
+          <div key={b.key} className={`arap-summary-card${totals.byBucket[b.key] > 0 && BUCKET_CARD_CLASS[b.key] ? ' ' + BUCKET_CARD_CLASS[b.key] : ''}`}>
             <div className="arap-summary-label">{b.label}</div>
             <div className="arap-summary-value">{fmt(totals.byBucket[b.key])}</div>
           </div>
@@ -155,7 +172,7 @@ export default function ARAPAgingPage() {
             </thead>
             <tbody>
               {rows.map(r => (
-                <tr key={r.partyId} className={r.buckets.d90_plus > 0 ? 'arap-row-danger' : (r.buckets.d61_90 > 0 ? 'arap-row-warning' : '')}>
+                <tr key={r.partyId} className={BUCKET_ROW_CLASS[worstBucket(r.buckets)]}>
                   <td className="arap-cell-strong">{r.partyName}</td>
                   <td className="arap-num">{r.invoiceCount}</td>
                   {BUCKET_DEFS.map(b => (
