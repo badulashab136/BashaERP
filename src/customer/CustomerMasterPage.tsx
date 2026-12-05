@@ -31,6 +31,7 @@ interface CustomerRecord {
   contacts: Contact[];
   segment: string; subSegment: string; priceList: string;
   paymentTerms: string; creditLimit: number; balance: number; manualStatus: string; activeStatus: boolean;
+  requiresApproval: boolean;
   insuranceEnabled: boolean; insProvider: string; insPolicyNo: string; insValidFrom: string; insValidTo: string;
   insNoFixedEnd: boolean; insNotes: string; insCoverage: string; insMaxAmt: number; insDeductible: number;
   addresses: Address[];
@@ -401,6 +402,10 @@ export default function CustomerMasterPage() {
   const [creditLimit, setCreditLimit] = useState(0);
   const [balance,     setBalance]     = useState(0);
   const [manualStatus, setManualStatus] = useState('Active');
+  /* Off by default for every customer — Delivery Note and Sales Invoice skip
+     approval unless this specific customer is flagged (e.g. known non-payment
+     risk). A credit-limit breach still forces approval regardless of this flag. */
+  const [requiresApproval, setRequiresApproval] = useState(false);
 
   const creditExceeded = balance > creditLimit;
   const systemStatus = creditExceeded
@@ -503,6 +508,7 @@ export default function CustomerMasterPage() {
     setSegment(r.segment); setSubSegment(r.subSegment);
     setPriceList(r.priceList);
     setPaymentTerms(r.paymentTerms); setCreditLimit(r.creditLimit); setBalance(r.balance); setManualStatus(r.manualStatus);
+    setRequiresApproval(!!r.requiresApproval);
     setInsuranceEnabled(r.insuranceEnabled); setInsProvider(r.insProvider); setInsPolicyNo(r.insPolicyNo); setInsValidFrom(r.insValidFrom); setInsValidTo(r.insValidTo);
     setInsNoFixedEnd(r.insNoFixedEnd); setInsNotes(r.insNotes); setInsCoverage(r.insCoverage); setInsMaxAmt(r.insMaxAmt); setInsDeductible(r.insDeductible);
     setAddresses(r.addresses);
@@ -515,7 +521,7 @@ export default function CustomerMasterPage() {
       id, nameEn, nameAr, accountCode, cr, unified, vat, zatcaName, sinceDate, salesman,
       bldgNo, addNo, street, district, city, region, zone, postal, poBox,
       contacts, segment, subSegment, priceList,
-      paymentTerms, creditLimit, balance, manualStatus, activeStatus,
+      paymentTerms, creditLimit, balance, manualStatus, activeStatus, requiresApproval,
       insuranceEnabled, insProvider, insPolicyNo, insValidFrom, insValidTo,
       insNoFixedEnd, insNotes, insCoverage, insMaxAmt, insDeductible,
       addresses,
@@ -683,6 +689,11 @@ export default function CustomerMasterPage() {
                   <span className={`cm-tag cm-tag-${c.balance > c.creditLimit ? 'red' : c.activeStatus ? 'green' : 'red'}`}>
                     {c.balance > c.creditLimit ? 'On Hold' : c.activeStatus ? 'Active' : 'Inactive'}
                   </span>
+                  {c.requiresApproval && (
+                    <span className="cm-tag cm-tag-red" style={{ marginLeft: 6 }} title="Delivery Notes and Sales Invoices for this customer require approval">
+                      Needs Approval
+                    </span>
+                  )}
                 </td>
                 <td style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
                   <button className="cm-btn cm-btn-sm" onClick={() => openEditCustomer(c)}>Edit</button>
@@ -1037,6 +1048,25 @@ export default function CustomerMasterPage() {
                   <Tag type={systemStatusType}>{systemStatus}</Tag>
                 </div>
               </div>
+            </div>
+          </div>
+
+          <div className="cm-card cm-card-toggle-row">
+            <div>
+              <div className="cm-card-title" style={{ marginBottom: 4 }}>Requires Approval</div>
+              <p style={{ fontSize: 12, color: 'var(--cm-muted)' }}>
+                When on, this customer's Delivery Notes and Sales Invoices must go through
+                Pending Approval before they can be confirmed — use this for non-payment or
+                other flagged accounts. Normal customers can leave this off; a credit-limit
+                breach still requires approval either way.
+              </p>
+            </div>
+            <div className="cm-toggle-wrapper">
+              <span className="cm-toggle-label">{requiresApproval ? 'Required' : 'Not required'}</span>
+              <label className="cm-switch">
+                <input type="checkbox" checked={requiresApproval} onChange={e => setRequiresApproval(e.target.checked)} />
+                <span className="cm-slider" />
+              </label>
             </div>
           </div>
 

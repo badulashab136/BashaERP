@@ -86,6 +86,7 @@ const STATUSES: DNStatus[] = ['Draft', 'Pending Approval', 'Approved', 'Rejected
 /* ─── Direct Delivery Note (no SO behind it) — customer & item master refs ─── */
 interface CustomerRef {
   id: string; nameEn: string; segment: string; vat: string; cr: string; address: string; salesman: string;
+  creditLimit: number; balance: number; requiresApproval: boolean;
   contacts: { name: string; phone: string; email: string; primary: boolean }[];
 }
 interface StockItemRef { id: string; nameEn: string; skuCode: string; baseUom: string; stdSellingPrice: number; wholesaleRate: number; }
@@ -103,6 +104,7 @@ function loadCustomerRefs(): CustomerRef[] {
         return data.map((c: any) => ({
           id: c.id, nameEn: c.nameEn, segment: c.segment || '', vat: c.vat, cr: c.cr,
           address: composeAddress(c), salesman: c.salesman || '',
+          creditLimit: c.creditLimit || 0, balance: c.balance || 0, requiresApproval: !!c.requiresApproval,
           contacts: Array.isArray(c.contacts) ? c.contacts : [],
         }));
       }
@@ -550,7 +552,13 @@ export default function DeliveryNotePage() {
     if (mode === 'so' && !form.soId) return;
     if (mode === 'direct' && !form.customerName.trim()) return;
     const dnNumber = (!editing && companyId && await nextDocumentNumber(companyId, 'delivery_note', 'DN-')) || form.dnNumber;
-    const updatedForm: DeliveryNote = { ...form, dnNumber, status: 'Pending Approval' };
+    /* Skip Pending Approval entirely for a normal (non-flagged) customer
+       that's within their credit limit — only a customer explicitly flagged
+       on Customer Master, or a credit-limit breach, needs a manual approval step. */
+    const needsApproval = customerRequiresApproval(form.customerId, form.customerName) || overLimitAmount > 0;
+    const updatedForm: DeliveryNote = needsApproval
+      ? { ...form, dnNumber, status: 'Pending Approval' }
+      : { ...form, dnNumber, status: 'Approved', approvedOn: new Date().toISOString().slice(0, 10) };
     setForm(updatedForm);
     setDns(prev => {
       const updated = editing ? prev.map(d => d.id === updatedForm.id ? updatedForm : d) : [...prev, updatedForm];
@@ -558,12 +566,15 @@ export default function DeliveryNotePage() {
       return updated;
     });
     setView('list');
-    toast('Delivery note confirmed and sent for approval');
+    toast(needsApproval ? 'Delivery note confirmed and sent for approval' : 'Delivery note confirmed and approved');
     syncDN(updatedForm);
   }
 
   function submitForApproval() {
-    setForm(f => ({ ...f, status: 'Pending Approval' }));
+    const needsApproval = customerRequiresApproval(form.customerId, form.customerName) || overLimitAmount > 0;
+    setForm(f => needsApproval
+      ? { ...f, status: 'Pending Approval' }
+      : { ...f, status: 'Approved', approvedOn: new Date().toISOString().slice(0, 10) });
   }
   function setApproval(status: 'Approved' | 'Rejected') {
     const updatedForm: DeliveryNote = { ...form, status, approvedOn: new Date().toISOString().slice(0, 10) };
@@ -613,6 +624,19 @@ export default function DeliveryNotePage() {
   });
 
   const totalValue = dnTotal(form.lines);
+
+  /* Normal customers (the default) skip the Pending Approval step entirely —
+     only accounts explicitly flagged on Customer Master (e.g. known
+     non-payment risk) need it. A credit-limit breach still forces approval
+     either way. */
+  function customerRequiresApproval(customerId: string | null, customerName: string): boolean {
+    const match = customerId ? customers.find(c => c.id === customerId) : customers.find(c => c.nameEn === customerName);
+    return !!match?.requiresApproval;
+  }
+  const dnCustomerMatch = form.customerId ? customers.find(c => c.id === form.customerId) : customers.find(c => c.nameEn === form.customerName);
+  const overLimitAmount = dnCustomerMatch && dnCustomerMatch.creditLimit > 0
+    ? Math.max(0, (dnCustomerMatch.balance + totalValue) - dnCustomerMatch.creditLimit)
+    : 0;
 
   /* ── List view ── */
   if (view === 'list') {

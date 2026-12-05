@@ -150,7 +150,7 @@ const ITEM_STORAGE = 'tallyprime_ksa_stock_items_v2';
 interface StockItemRef { id: string; nameEn: string; skuCode: string; baseUom: string; stdSellingPrice: number; wholesaleRate: number; vatRate: number; }
 interface CustomerRef {
   id: string; nameEn: string; segment: string; vat: string; cr: string; address: string; paymentTerms: string;
-  creditLimit: number; balance: number; salesman: string;
+  creditLimit: number; balance: number; salesman: string; requiresApproval: boolean;
   contacts: { name: string; phone: string; email: string; primary: boolean }[];
 }
 function composeAddress(c: any): string {
@@ -167,6 +167,7 @@ function loadCustomerRefs(): CustomerRef[] {
           id: c.id, nameEn: c.nameEn, segment: c.segment || '', vat: c.vat, cr: c.cr,
           address: composeAddress(c), paymentTerms: c.paymentTerms,
           creditLimit: c.creditLimit || 0, balance: c.balance || 0, salesman: c.salesman || '',
+          requiresApproval: !!c.requiresApproval,
           contacts: Array.isArray(c.contacts) ? c.contacts : [],
         }));
       }
@@ -711,7 +712,10 @@ export default function SalesInvoicePage() {
   }
 
   function submitForApproval() {
-    setForm(f => ({ ...f, status: 'Pending Approval' }));
+    const needsApproval = customerRequiresApproval(form.customerId, form.customerName) || overLimitAmount > 0;
+    setForm(f => needsApproval
+      ? { ...f, status: 'Pending Approval' }
+      : { ...f, status: 'Approved', approvedOn: new Date().toISOString().slice(0, 10) });
   }
   async function syncInvoice(si: SalesInvoice) {
     if (!companyId) return;
@@ -760,6 +764,15 @@ export default function SalesInvoicePage() {
       if (!match) return null;
       return { creditLimit: Number(match.creditLimit) || 0, balance: Number(match.balance) || 0 };
     } catch { return null; }
+  }
+
+  /* Normal customers (the default) skip the Pending Approval step entirely —
+     only accounts explicitly flagged on Customer Master (e.g. known
+     non-payment risk) need it. A credit-limit breach still forces approval
+     either way, checked separately via overLimitAmount below. */
+  function customerRequiresApproval(customerId: string | null, customerName: string): boolean {
+    const match = customerId ? customers.find(c => c.id === customerId) : customers.find(c => c.nameEn === customerName);
+    return !!match?.requiresApproval;
   }
 
   const invoiceTotal = invTotals(form.lines).total;
@@ -830,7 +843,13 @@ export default function SalesInvoicePage() {
   async function confirmInvoice() {
     if (!form.customerName.trim()) return;
     const invoiceNumber = (!editing && companyId && await nextDocumentNumber(companyId, 'sales_invoice', 'SINV-')) || form.invoiceNumber;
-    const updatedForm: SalesInvoice = applyPosting({ ...form, invoiceNumber, status: 'Pending Approval' });
+    /* Skip Pending Approval entirely for a normal (non-flagged) customer that's
+       within their credit limit — only a customer explicitly flagged on
+       Customer Master, or a credit-limit breach, needs a manual approval step. */
+    const needsApproval = customerRequiresApproval(form.customerId, form.customerName) || overLimitAmount > 0;
+    const updatedForm: SalesInvoice = applyPosting(needsApproval
+      ? { ...form, invoiceNumber, status: 'Pending Approval' }
+      : { ...form, invoiceNumber, status: 'Approved', approvedOn: new Date().toISOString().slice(0, 10) });
     setForm(updatedForm);
     setInvoices(prev => {
       const updated = editing ? prev.map(s => s.id === updatedForm.id ? updatedForm : s) : [...prev, updatedForm];
@@ -838,7 +857,7 @@ export default function SalesInvoicePage() {
       return updated;
     });
     setView('list');
-    toast('Sales invoice confirmed and sent for approval');
+    toast(needsApproval ? 'Sales invoice confirmed and sent for approval' : 'Sales invoice confirmed and approved');
     syncInvoice(updatedForm);
   }
 
