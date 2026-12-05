@@ -11,14 +11,27 @@ import { fetchUserProfile } from '../lib/userProfiles';
    computed straight from `sales_documents` — no separate ledger table. ─── */
 
 const CUSTOMER_STORAGE = 'ksa_erp_customers_v1';
-interface CustomerRef { id: string; nameEn: string; salesman: string; balance: number }
+interface CustomerRef { id: string; nameEn: string; salesman: string; balance: number; creditLimit: number; manualStatus: string }
 function loadCustomerRefs(): CustomerRef[] {
   try {
     const raw = localStorage.getItem(CUSTOMER_STORAGE);
     const data = raw ? JSON.parse(raw) : [];
     if (!Array.isArray(data)) return [];
-    return data.map((c: any) => ({ id: c.id, nameEn: c.nameEn, salesman: c.salesman || '', balance: c.balance || 0 }));
+    return data.map((c: any) => ({
+      id: c.id, nameEn: c.nameEn, salesman: c.salesman || '', balance: c.balance || 0,
+      creditLimit: c.creditLimit || 0, manualStatus: c.manualStatus || 'Active',
+    }));
   } catch { return []; }
+}
+
+/** Mirrors Customer Master's own systemStatus logic (credit-exceeded overrides
+   the manual status) so the ledger shows the same Active/On Hold/Inactive
+   state staff would see if they opened the customer record itself. */
+function systemStatusFor(c: CustomerRef): { label: string; type: 'green' | 'red' } {
+  if (c.creditLimit > 0 && c.balance > c.creditLimit) return { label: 'ON HOLD (LIMIT EXCEEDED)', type: 'red' };
+  if (c.manualStatus === 'Active') return { label: 'ACTIVE', type: 'green' };
+  if (c.manualStatus === 'On Hold') return { label: 'ON HOLD (MANUAL)', type: 'red' };
+  return { label: 'INACTIVE', type: 'red' };
 }
 
 interface Line { itemId?: string; qty: number; price: number; discPct?: number; vatPct?: number }
@@ -117,6 +130,10 @@ export default function CustomerStatementPage() {
           onChange={(name) => setCustomerId(customers.find(c => c.nameEn === name)?.id || '')}
           placeholder="Select a customer…"
         />
+        {customer && (() => {
+          const s = systemStatusFor(customer);
+          return <span className={`stmt-status-badge stmt-status-${s.type}`}>{s.label}</span>;
+        })()}
       </div>
 
       {isSalesman && customers.length === 0 && (
