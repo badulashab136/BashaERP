@@ -8,6 +8,7 @@ import { useCompany } from '../company/CompanyContext';
 import { useAuth } from '../auth/AuthProvider';
 import { fetchUserProfile } from '../lib/userProfiles';
 import { loadEmployees, type Employee } from '../orgchart/OrgChartPage';
+import ItemHistoryPopup from '../components/ItemHistoryPopup';
 import { fetchSalesDocuments, upsertSalesDocument, deleteSalesDocument, type SalesDocRow } from '../lib/salesDocuments';
 import { nextDocumentNumber } from '../lib/numbering';
 
@@ -329,6 +330,7 @@ export default function DeliveryNotePage() {
   const [view, setView] = useState<'list' | 'form'>('list');
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState<DeliveryNote>(() => blankDN([]));
+  const [historyLine, setHistoryLine] = useState<DNLine | null>(null);
   // 'so' = raised against an Approved Sales Order (existing flow, unchanged).
   // 'direct' = Direct Delivery Note — customer and line items picked right here, no SO required.
   const [mode, setMode] = useState<'so' | 'direct'>('so');
@@ -910,15 +912,24 @@ export default function DeliveryNotePage() {
                   <td className="dn-cell-muted">{idx + 1}</td>
                   <td className="dn-cell-muted">{l.code || '—'}</td>
                   <td>
-                    <SearchableDropdown
-                      options={items.map(i => i.nameEn)}
-                      value={l.description}
-                      onChange={v => setLineItemDirect(l.id, v)}
-                      placeholder={items.length ? 'Search or add item' : 'No stock items set up yet'}
-                      allowFreeText={false}
-                      emptyLabel="No matching stock item"
-                      onAddNew={v => navigate(`/stockitem?quickAdd=${encodeURIComponent(v)}&returnTo=delivery-note`)}
-                    />
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <SearchableDropdown
+                          options={items.map(i => i.nameEn)}
+                          value={l.description}
+                          onChange={v => setLineItemDirect(l.id, v)}
+                          placeholder={items.length ? 'Search or add item' : 'No stock items set up yet'}
+                          allowFreeText={false}
+                          emptyLabel="No matching stock item"
+                          onAddNew={v => navigate(`/stockitem?quickAdd=${encodeURIComponent(v)}&returnTo=delivery-note`)}
+                        />
+                      </div>
+                      {l.itemId && (
+                        <button type="button" className="dn-action-btn" title="Item history" onClick={() => setHistoryLine(l)}>
+                          <i className="fa-solid fa-clock-rotate-left" />
+                        </button>
+                      )}
+                    </div>
                   </td>
                   <td className="dn-cell-muted">{l.unit || '—'}</td>
                   <td><input className="dn-mini-input" type="number" min="0" value={l.deliveredQty === 0 ? '' : l.deliveredQty} onChange={e => setLineField(l.id, 'deliveredQty', e.target.value === '' ? 0 : parseFloat(e.target.value) || 0)} /></td>
@@ -1142,6 +1153,17 @@ export default function DeliveryNotePage() {
       )}
 
       {toasts.map(t => <div key={t.id} className="dn-toast">{t.msg}</div>)}
+
+      {historyLine && (
+        <ItemHistoryPopup
+          itemId={historyLine.itemId}
+          itemName={historyLine.description}
+          itemCode={historyLine.code}
+          itemUnit={historyLine.unit}
+          companyId={companyId}
+          onClose={() => setHistoryLine(null)}
+        />
+      )}
     </div>
   );
 }

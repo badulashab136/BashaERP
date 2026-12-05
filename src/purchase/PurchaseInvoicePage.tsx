@@ -7,6 +7,7 @@ import { loadCompanyHeader, loadApprovalRulesCache } from '../company/CompanyPro
 import { useCompany } from '../company/CompanyContext';
 import { fetchPurchaseDocuments, upsertPurchaseDocument, deletePurchaseDocument, type PurchaseDocRow } from '../lib/purchaseDocuments';
 import { nextDocumentNumber } from '../lib/numbering';
+import ItemHistoryPopup from '../components/ItemHistoryPopup';
 
 /* ─── Types ─── */
 interface PILine {
@@ -340,6 +341,7 @@ export default function PurchaseInvoicePage() {
   // 'po' = bill raised against an Approved/Received PO (existing flow, unchanged).
   // 'direct' = Direct Invoice — supplier and line items picked right here, no PO required.
   const [mode, setMode] = useState<'po' | 'direct'>('po');
+  const [historyLine, setHistoryLine] = useState<PILine | null>(null);
   const [suppliers, setSuppliers] = useState<SupplierRef[]>(loadSupplierRefs);
   const [items, setItems] = useState<StockItemRef[]>(loadStockItemRefs);
 
@@ -894,22 +896,31 @@ export default function PurchaseInvoicePage() {
                   <td className="pi-cell-muted">{idx + 1}</td>
                   <td className="pi-cell-muted">{l.code || '—'}</td>
                   <td>
-                    {mode === 'direct' ? (
-                      <SearchableDropdown
-                        options={items.map(i => i.nameEn)}
-                        value={l.description}
-                        onChange={v => setLineItemDirect(l.id, v)}
-                        placeholder={items.length ? 'Search or add item' : 'No stock items set up yet'}
-                        allowFreeText={false}
-                        emptyLabel="No matching stock item"
-                        onAddNew={v => {
-                          savePendingDraft({ invoice: form, wasEditing: editing, pendingKind: 'item', pendingName: v, pendingLineId: l.id });
-                          navigate(`/stockitem?quickAdd=${encodeURIComponent(v)}&returnTo=purchase-invoice`);
-                        }}
-                      />
-                    ) : (
-                      <span className="pi-cell-muted">{l.description}</span>
-                    )}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        {mode === 'direct' ? (
+                          <SearchableDropdown
+                            options={items.map(i => i.nameEn)}
+                            value={l.description}
+                            onChange={v => setLineItemDirect(l.id, v)}
+                            placeholder={items.length ? 'Search or add item' : 'No stock items set up yet'}
+                            allowFreeText={false}
+                            emptyLabel="No matching stock item"
+                            onAddNew={v => {
+                              savePendingDraft({ invoice: form, wasEditing: editing, pendingKind: 'item', pendingName: v, pendingLineId: l.id });
+                              navigate(`/stockitem?quickAdd=${encodeURIComponent(v)}&returnTo=purchase-invoice`);
+                            }}
+                          />
+                        ) : (
+                          <span className="pi-cell-muted">{l.description}</span>
+                        )}
+                      </div>
+                      {l.itemId && (
+                        <button type="button" className="pi-action-btn" title="Item history" onClick={() => setHistoryLine(l)}>
+                          <i className="fa-solid fa-clock-rotate-left" />
+                        </button>
+                      )}
+                    </div>
                   </td>
                   <td className="pi-cell-muted">{l.unit || '—'}</td>
                   <td><input className="pi-mini-input" type="number" min="0" value={l.qty === 0 ? '' : l.qty} onChange={e => setLineField(l.id, 'qty', e.target.value === '' ? 0 : parseFloat(e.target.value) || 0)} /></td>
@@ -1122,6 +1133,17 @@ export default function PurchaseInvoicePage() {
     </div>
 
       {toasts.map(t => <div key={t.id} className="pi-toast">{t.msg}</div>)}
+
+      {historyLine && (
+        <ItemHistoryPopup
+          itemId={historyLine.itemId}
+          itemName={historyLine.description}
+          itemCode={historyLine.code}
+          itemUnit={historyLine.unit}
+          companyId={companyId}
+          onClose={() => setHistoryLine(null)}
+        />
+      )}
     </div>
   );
 }

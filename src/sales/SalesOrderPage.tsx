@@ -10,6 +10,7 @@ import { fetchSalesDocuments, upsertSalesDocument, deleteSalesDocument, type Sal
 import { nextDocumentNumber } from '../lib/numbering';
 import { fetchUserProfile } from '../lib/userProfiles';
 import { loadEmployees, type Employee } from '../orgchart/OrgChartPage';
+import ItemHistoryPopup from '../components/ItemHistoryPopup';
 
 /* ─── Types ─── */
 interface SOLine {
@@ -376,6 +377,7 @@ export default function SalesOrderPage() {
   const [view, setView] = useState<'list' | 'form'>('list');
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState<SalesOrder>(() => blankSO([]));
+  const [historyLine, setHistoryLine] = useState<SOLine | null>(null);
   const salesmanName = employees.find(e => e.id === customers.find(c => c.id === form.customerId)?.salesman)?.nameEn || '';
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
@@ -860,18 +862,27 @@ export default function SalesOrderPage() {
                   <td className="so-cell-muted">{idx + 1}</td>
                   <td className="so-cell-muted">{l.code || '—'}</td>
                   <td>
-                    <SearchableDropdown
-                      options={items.map(i => i.nameEn)}
-                      value={l.description}
-                      onChange={v => setLineItem(l.id, v)}
-                      placeholder={items.length ? 'Search or add item' : 'No stock items set up yet'}
-                      allowFreeText={false}
-                      emptyLabel="No matching stock item"
-                      onAddNew={v => {
-                        savePendingDraft({ order: form, wasEditing: editing, pendingKind: 'item', pendingName: v, pendingLineId: l.id });
-                        navigate(`/stockitem?quickAdd=${encodeURIComponent(v)}&returnTo=sales-order`);
-                      }}
-                    />
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <SearchableDropdown
+                          options={items.map(i => i.nameEn)}
+                          value={l.description}
+                          onChange={v => setLineItem(l.id, v)}
+                          placeholder={items.length ? 'Search or add item' : 'No stock items set up yet'}
+                          allowFreeText={false}
+                          emptyLabel="No matching stock item"
+                          onAddNew={v => {
+                            savePendingDraft({ order: form, wasEditing: editing, pendingKind: 'item', pendingName: v, pendingLineId: l.id });
+                            navigate(`/stockitem?quickAdd=${encodeURIComponent(v)}&returnTo=sales-order`);
+                          }}
+                        />
+                      </div>
+                      {l.itemId && (
+                        <button type="button" className="so-action-btn" title="Item history" onClick={() => setHistoryLine(l)}>
+                          <i className="fa-solid fa-clock-rotate-left" />
+                        </button>
+                      )}
+                    </div>
                   </td>
                   <td className="so-cell-muted">{l.unit || '—'}</td>
                   <td><input className="so-mini-input" type="number" min="0" value={l.qty === 0 ? '' : l.qty} onChange={e => setLineField(l.id, 'qty', e.target.value === '' ? 0 : parseFloat(e.target.value) || 0)} /></td>
@@ -1113,6 +1124,17 @@ export default function SalesOrderPage() {
     </div>
 
       {toasts.map(t => <div key={t.id} className="so-toast">{t.msg}</div>)}
+
+      {historyLine && (
+        <ItemHistoryPopup
+          itemId={historyLine.itemId}
+          itemName={historyLine.description}
+          itemCode={historyLine.code}
+          itemUnit={historyLine.unit}
+          companyId={companyId}
+          onClose={() => setHistoryLine(null)}
+        />
+      )}
     </div>
   );
 }

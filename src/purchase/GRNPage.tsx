@@ -6,6 +6,7 @@ import { loadCompanyHeader, loadApprovalRulesCache } from '../company/CompanyPro
 import { useCompany } from '../company/CompanyContext';
 import { fetchPurchaseDocuments, upsertPurchaseDocument, deletePurchaseDocument, type PurchaseDocRow } from '../lib/purchaseDocuments';
 import { nextDocumentNumber } from '../lib/numbering';
+import ItemHistoryPopup from '../components/ItemHistoryPopup';
 
 /* ─── Types ─── */
 interface GRNLine {
@@ -285,6 +286,7 @@ export default function GRNPage() {
   const [view, setView] = useState<'list' | 'form'>('list');
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState<GRN>(() => blankGRN([]));
+  const [historyLine, setHistoryLine] = useState<GRNLine | null>(null);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
   const [confirmId, setConfirmId] = useState<string | null>(null);
@@ -717,7 +719,16 @@ export default function GRNPage() {
                   <tr key={l.id}>
                     <td className="grn-cell-muted">{idx + 1}</td>
                     <td className="grn-cell-muted">{l.code || '—'}</td>
-                    <td className="grn-cell-muted">{l.description}</td>
+                    <td className="grn-cell-muted">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <span style={{ flex: 1, minWidth: 0 }}>{l.description}</span>
+                        {l.itemId && (
+                          <button type="button" className="grn-action-btn" title="Item history" onClick={() => setHistoryLine(l)}>
+                            <i className="fa-solid fa-clock-rotate-left" />
+                          </button>
+                        )}
+                      </div>
+                    </td>
                     <td className="grn-cell-muted">{l.unit || '—'}</td>
                     <td className="grn-cell-muted">{l.orderedQty}</td>
                     <td className="grn-cell-muted">{l.previouslyReceived}</td>
@@ -914,6 +925,17 @@ export default function GRNPage() {
     </div>
 
       {toasts.map(t => <div key={t.id} className="grn-toast">{t.msg}</div>)}
+
+      {historyLine && (
+        <ItemHistoryPopup
+          itemId={historyLine.itemId}
+          itemName={historyLine.description}
+          itemCode={historyLine.code}
+          itemUnit={historyLine.unit}
+          companyId={companyId}
+          onClose={() => setHistoryLine(null)}
+        />
+      )}
     </div>
   );
 }
