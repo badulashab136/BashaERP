@@ -1039,8 +1039,13 @@ export default function CustomerMasterPage() {
                 <input className="cm-line-input" type="number" value={balance} onChange={e => setBalance(Number(e.target.value))} />
               </div>
               <div className="cm-field cm-field-full">
+                <label>Account Status</label>
                 <Dropdown value={manualStatus} onChange={setManualStatus}
                   options={[{value:'Active',label:'Active'},{value:'On Hold',label:'On Hold (Manual)'},{value:'Inactive',label:'Inactive / Closed'}]} />
+                <p style={{ fontSize: 12, color: 'var(--cm-muted)', marginTop: 4 }}>
+                  On Hold or Inactive blocks new Sales Orders, Delivery Notes and Sales Invoices for this
+                  customer outright, until it's changed back to Active here.
+                </p>
               </div>
               <div className="cm-field cm-field-full">
                 <label>System Enforced State</label>

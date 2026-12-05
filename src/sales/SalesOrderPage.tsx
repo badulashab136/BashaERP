@@ -121,7 +121,7 @@ function loadDefaultSOApprover(): string {
    customer picker is the real master list, not a separate directory ─── */
 interface CustomerRef {
   id: string; nameEn: string; segment: string; vat: string; cr: string; address: string; paymentTerms: string;
-  creditLimit: number; balance: number; salesman: string;
+  creditLimit: number; balance: number; salesman: string; manualStatus: string;
   contacts: { name: string; phone: string; email: string; primary: boolean }[];
 }
 function composeAddress(c: any): string {
@@ -141,6 +141,7 @@ function loadCustomerRefs(): CustomerRef[] {
           id: c.id, nameEn: c.nameEn, segment: c.segment || '', vat: c.vat, cr: c.cr,
           address: composeAddress(c), paymentTerms: c.paymentTerms,
           creditLimit: c.creditLimit || 0, balance: c.balance || 0, salesman: c.salesman || '',
+          manualStatus: c.manualStatus || 'Active',
           contacts: Array.isArray(c.contacts) ? c.contacts : [],
         }));
       }
@@ -516,6 +517,8 @@ export default function SalesOrderPage() {
   }
 
   function submitForApproval() {
+    const blocked = blockedCustomerMessage(form.customerId, form.customerName);
+    if (blocked) { toast(blocked); return; }
     setForm(f => ({ ...f, status: 'Pending Approval' }));
   }
   async function syncOrder(so: SalesOrder) {
@@ -549,8 +552,23 @@ export default function SalesOrderPage() {
     syncOrder(finalForm);
   }
 
+  /* Hard stop — a customer put On Hold or made Inactive in Customer Master
+     cannot have new Sales Orders, Delivery Notes or Sales Invoices raised
+     against them at all, until someone changes that status there. This is
+     separate from (and stricter than) the credit-limit/approval-flag checks,
+     which still let the document through, just gated behind approval. */
+  function blockedCustomerMessage(customerId: string | null, customerName: string): string | null {
+    const match = customerId ? customers.find(c => c.id === customerId) : customers.find(c => c.nameEn === customerName);
+    if (!match) return null;
+    if (match.manualStatus === 'On Hold') return `${customerName || 'This customer'} is On Hold in Customer Master — update their status there before raising a new Sales Order.`;
+    if (match.manualStatus === 'Inactive') return `${customerName || 'This customer'} is Inactive/Closed in Customer Master — update their status there before raising a new Sales Order.`;
+    return null;
+  }
+
   async function confirmSO() {
     if (!form.customerName.trim()) return;
+    const blocked = blockedCustomerMessage(form.customerId, form.customerName);
+    if (blocked) { toast(blocked); return; }
     const soNumber = (!editing && companyId && await nextDocumentNumber(companyId, 'sales_order', 'SO-')) || form.soNumber;
     const updatedForm: SalesOrder = { ...form, soNumber, status: 'Pending Approval' };
     setForm(updatedForm);

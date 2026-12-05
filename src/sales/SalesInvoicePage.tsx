@@ -150,7 +150,7 @@ const ITEM_STORAGE = 'tallyprime_ksa_stock_items_v2';
 interface StockItemRef { id: string; nameEn: string; skuCode: string; baseUom: string; stdSellingPrice: number; wholesaleRate: number; vatRate: number; }
 interface CustomerRef {
   id: string; nameEn: string; segment: string; vat: string; cr: string; address: string; paymentTerms: string;
-  creditLimit: number; balance: number; salesman: string; requiresApproval: boolean;
+  creditLimit: number; balance: number; salesman: string; requiresApproval: boolean; manualStatus: string;
   contacts: { name: string; phone: string; email: string; primary: boolean }[];
 }
 function composeAddress(c: any): string {
@@ -167,7 +167,7 @@ function loadCustomerRefs(): CustomerRef[] {
           id: c.id, nameEn: c.nameEn, segment: c.segment || '', vat: c.vat, cr: c.cr,
           address: composeAddress(c), paymentTerms: c.paymentTerms,
           creditLimit: c.creditLimit || 0, balance: c.balance || 0, salesman: c.salesman || '',
-          requiresApproval: !!c.requiresApproval,
+          requiresApproval: !!c.requiresApproval, manualStatus: c.manualStatus || 'Active',
           contacts: Array.isArray(c.contacts) ? c.contacts : [],
         }));
       }
@@ -712,6 +712,8 @@ export default function SalesInvoicePage() {
   }
 
   function submitForApproval() {
+    const blocked = blockedCustomerMessage(form.customerId, form.customerName);
+    if (blocked) { toast(blocked); return; }
     const needsApproval = customerRequiresApproval(form.customerId, form.customerName) || overLimitAmount > 0;
     setForm(f => needsApproval
       ? { ...f, status: 'Pending Approval' }
@@ -773,6 +775,19 @@ export default function SalesInvoicePage() {
   function customerRequiresApproval(customerId: string | null, customerName: string): boolean {
     const match = customerId ? customers.find(c => c.id === customerId) : customers.find(c => c.nameEn === customerName);
     return !!match?.requiresApproval;
+  }
+
+  /* Hard stop — a customer put On Hold or made Inactive in Customer Master
+     cannot have a new Sales Invoice raised against them at all, until someone
+     changes that status there. Separate from (and stricter than) the
+     credit-limit/approval-flag checks, which still let the document through,
+     just gated behind approval. */
+  function blockedCustomerMessage(customerId: string | null, customerName: string): string | null {
+    const match = customerId ? customers.find(c => c.id === customerId) : customers.find(c => c.nameEn === customerName);
+    if (!match) return null;
+    if (match.manualStatus === 'On Hold') return `${customerName || 'This customer'} is On Hold in Customer Master — update their status there before raising a new Sales Invoice.`;
+    if (match.manualStatus === 'Inactive') return `${customerName || 'This customer'} is Inactive/Closed in Customer Master — update their status there before raising a new Sales Invoice.`;
+    return null;
   }
 
   const invoiceTotal = invTotals(form.lines).total;
@@ -842,6 +857,8 @@ export default function SalesInvoicePage() {
 
   async function confirmInvoice() {
     if (!form.customerName.trim()) return;
+    const blocked = blockedCustomerMessage(form.customerId, form.customerName);
+    if (blocked) { toast(blocked); return; }
     const invoiceNumber = (!editing && companyId && await nextDocumentNumber(companyId, 'sales_invoice', 'SINV-')) || form.invoiceNumber;
     /* Skip Pending Approval entirely for a normal (non-flagged) customer that's
        within their credit limit — only a customer explicitly flagged on

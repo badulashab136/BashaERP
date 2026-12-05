@@ -86,7 +86,7 @@ const STATUSES: DNStatus[] = ['Draft', 'Pending Approval', 'Approved', 'Rejected
 /* ─── Direct Delivery Note (no SO behind it) — customer & item master refs ─── */
 interface CustomerRef {
   id: string; nameEn: string; segment: string; vat: string; cr: string; address: string; salesman: string;
-  creditLimit: number; balance: number; requiresApproval: boolean;
+  creditLimit: number; balance: number; requiresApproval: boolean; manualStatus: string;
   contacts: { name: string; phone: string; email: string; primary: boolean }[];
 }
 interface StockItemRef { id: string; nameEn: string; skuCode: string; baseUom: string; stdSellingPrice: number; wholesaleRate: number; }
@@ -105,6 +105,7 @@ function loadCustomerRefs(): CustomerRef[] {
           id: c.id, nameEn: c.nameEn, segment: c.segment || '', vat: c.vat, cr: c.cr,
           address: composeAddress(c), salesman: c.salesman || '',
           creditLimit: c.creditLimit || 0, balance: c.balance || 0, requiresApproval: !!c.requiresApproval,
+          manualStatus: c.manualStatus || 'Active',
           contacts: Array.isArray(c.contacts) ? c.contacts : [],
         }));
       }
@@ -551,6 +552,8 @@ export default function DeliveryNotePage() {
   async function confirmDeliveryAction() {
     if (mode === 'so' && !form.soId) return;
     if (mode === 'direct' && !form.customerName.trim()) return;
+    const blocked = blockedCustomerMessage(form.customerId, form.customerName);
+    if (blocked) { toast(blocked); return; }
     const dnNumber = (!editing && companyId && await nextDocumentNumber(companyId, 'delivery_note', 'DN-')) || form.dnNumber;
     /* Skip Pending Approval entirely for a normal (non-flagged) customer
        that's within their credit limit — only a customer explicitly flagged
@@ -571,6 +574,8 @@ export default function DeliveryNotePage() {
   }
 
   function submitForApproval() {
+    const blocked = blockedCustomerMessage(form.customerId, form.customerName);
+    if (blocked) { toast(blocked); return; }
     const needsApproval = customerRequiresApproval(form.customerId, form.customerName) || overLimitAmount > 0;
     setForm(f => needsApproval
       ? { ...f, status: 'Pending Approval' }
@@ -632,6 +637,19 @@ export default function DeliveryNotePage() {
   function customerRequiresApproval(customerId: string | null, customerName: string): boolean {
     const match = customerId ? customers.find(c => c.id === customerId) : customers.find(c => c.nameEn === customerName);
     return !!match?.requiresApproval;
+  }
+
+  /* Hard stop — a customer put On Hold or made Inactive in Customer Master
+     cannot have a new Delivery Note raised against them at all, until someone
+     changes that status there. Separate from (and stricter than) the
+     credit-limit/approval-flag checks, which still let the document through,
+     just gated behind approval. */
+  function blockedCustomerMessage(customerId: string | null, customerName: string): string | null {
+    const match = customerId ? customers.find(c => c.id === customerId) : customers.find(c => c.nameEn === customerName);
+    if (!match) return null;
+    if (match.manualStatus === 'On Hold') return `${customerName || 'This customer'} is On Hold in Customer Master — update their status there before raising a new Delivery Note.`;
+    if (match.manualStatus === 'Inactive') return `${customerName || 'This customer'} is Inactive/Closed in Customer Master — update their status there before raising a new Delivery Note.`;
+    return null;
   }
   const dnCustomerMatch = form.customerId ? customers.find(c => c.id === form.customerId) : customers.find(c => c.nameEn === form.customerName);
   const overLimitAmount = dnCustomerMatch && dnCustomerMatch.creditLimit > 0
