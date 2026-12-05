@@ -72,6 +72,19 @@ interface PORef {
 
 const PI_STORAGE = 'ksa_erp_purchase_invoices_v1';
 const PO_STORAGE = 'ksa_erp_purchase_orders_v1';
+const WH_STORAGE = 'ksa_erp_warehouses_v1';
+
+interface WarehouseRef { id: string; nameEn: string; active: boolean; }
+function loadWarehouseRefs(): WarehouseRef[] {
+  try {
+    const raw = localStorage.getItem(WH_STORAGE);
+    if (raw) {
+      const data = JSON.parse(raw);
+      if (Array.isArray(data)) return data.filter((w: any) => w.active !== false).map((w: any) => ({ id: w.id, nameEn: w.nameEn, active: true }));
+    }
+  } catch {}
+  return [];
+}
 const DEFAULT_VAT = 15;
 const STATUSES: PIStatus[] = ['Draft', 'Pending Approval', 'Approved', 'Rejected', 'Paid', 'Cancelled'];
 // POs a bill can be raised against — approved, or already (partly) received
@@ -344,12 +357,14 @@ export default function PurchaseInvoicePage() {
   const [historyLine, setHistoryLine] = useState<PILine | null>(null);
   const [suppliers, setSuppliers] = useState<SupplierRef[]>(loadSupplierRefs);
   const [items, setItems] = useState<StockItemRef[]>(loadStockItemRefs);
+  const [warehouses, setWarehouses] = useState<WarehouseRef[]>(loadWarehouseRefs);
 
   useEffect(() => {
     setEligiblePOs(loadEligiblePOs());
     setApproverNames(loadApproverNames());
     setSuppliers(loadSupplierRefs());
     setItems(loadStockItemRefs());
+    setWarehouses(loadWarehouseRefs());
   }, [view]);
 
   // Resume a draft after creating a new Supplier / Stock Item from a Direct Invoice
@@ -863,6 +878,20 @@ export default function PurchaseInvoicePage() {
                 <input className="line-input" type="date" value={form.dueDate} onChange={e => setForm(f => ({ ...f, dueDate: e.target.value }))} />
               </div>
             </div>
+            <div className="pi-inline-row">
+              <label className="pi-inline-label">Warehouse</label>
+              <div className="pi-inline-value">
+                <Dropdown
+                  options={warehouses.map(w => w.nameEn)}
+                  value={warehouses.find(w => w.id === form.warehouseId)?.nameEn || ''}
+                  onChange={v => {
+                    const found = warehouses.find(w => w.nameEn === v);
+                    setForm(f => ({ ...f, warehouseId: found ? found.id : '' }));
+                  }}
+                  placeholder={warehouses.length ? 'Select warehouse' : 'No warehouses set up yet'}
+                />
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -1046,6 +1075,7 @@ export default function PurchaseInvoicePage() {
             <div className="piprint-info-row"><span className="piprint-label">Invoice No:</span><span className="piprint-value">{form.invoiceNumber}</span></div>
             <div className="piprint-info-row"><span className="piprint-label">Invoice Date:</span><span className="piprint-value">{form.invoiceDate}</span></div>
             <div className="piprint-info-row"><span className="piprint-label">Against PO:</span><span className="piprint-value">{form.poNumber || '—'}</span></div>
+            <div className="piprint-info-row"><span className="piprint-label">Warehouse:</span><span className="piprint-value">{warehouses.find(w => w.id === form.warehouseId)?.nameEn || '—'}</span></div>
             <div className="piprint-info-row"><span className="piprint-label">Supplier Inv. No:</span><span className="piprint-value">{form.supplierInvoiceNo || '—'}</span></div>
           </div>
         </div>

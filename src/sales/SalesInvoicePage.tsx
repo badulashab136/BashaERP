@@ -92,6 +92,19 @@ const SI_STORAGE = 'ksa_erp_sales_invoices_v1';
 const SO_STORAGE = 'ksa_erp_sales_orders_v1';
 const DN_STORAGE = 'ksa_erp_delivery_notes_v1';
 const CUSTOMER_STORAGE = 'ksa_erp_customers_v1';
+const WH_STORAGE = 'ksa_erp_warehouses_v1';
+
+interface WarehouseRef { id: string; nameEn: string; active: boolean; }
+function loadWarehouseRefs(): WarehouseRef[] {
+  try {
+    const raw = localStorage.getItem(WH_STORAGE);
+    if (raw) {
+      const data = JSON.parse(raw);
+      if (Array.isArray(data)) return data.filter((w: any) => w.active !== false).map((w: any) => ({ id: w.id, nameEn: w.nameEn, active: true }));
+    }
+  } catch {}
+  return [];
+}
 const DEFAULT_VAT = 15;
 const STATUSES: SIStatus[] = ['Draft', 'Pending Approval', 'Approved', 'Rejected', 'Paid', 'Cancelled'];
 // SOs an invoice can be raised against directly
@@ -464,6 +477,7 @@ export default function SalesInvoicePage() {
     ? customers.filter(c => mySalesmanEmployeeId && c.salesman === mySalesmanEmployeeId)
     : customers;
   const [items, setItems] = useState<StockItemRef[]>(loadStockItemRefs);
+  const [warehouses, setWarehouses] = useState<WarehouseRef[]>(loadWarehouseRefs);
 
   useEffect(() => {
     if (view === 'form' && form.id) {
@@ -476,6 +490,7 @@ export default function SalesInvoicePage() {
     setApproverNames(loadApproverNames());
     setCustomers(loadCustomerRefs());
     setItems(loadStockItemRefs());
+    setWarehouses(loadWarehouseRefs());
   }, [view]);
 
   // Resume a draft after creating a new Customer / Stock Item from a Direct Invoice
@@ -1148,6 +1163,20 @@ export default function SalesInvoicePage() {
                 <input className="line-input" type="date" value={form.dueDate} onChange={e => setForm(f => ({ ...f, dueDate: e.target.value }))} />
               </div>
             </div>
+            <div className="si-inline-row">
+              <label className="si-inline-label">Warehouse</label>
+              <div className="si-inline-value">
+                <Dropdown
+                  options={warehouses.map(w => w.nameEn)}
+                  value={warehouses.find(w => w.id === form.warehouseId)?.nameEn || ''}
+                  onChange={v => {
+                    const found = warehouses.find(w => w.nameEn === v);
+                    setForm(f => ({ ...f, warehouseId: found ? found.id : '' }));
+                  }}
+                  placeholder={warehouses.length ? 'Select warehouse' : 'No warehouses set up yet'}
+                />
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -1388,6 +1417,7 @@ export default function SalesInvoicePage() {
             <div className="siprint-info-row"><span className="siprint-label">Invoice Date:</span><span className="siprint-value">{form.invoiceDate}</span></div>
             <div className="siprint-info-row"><span className="siprint-label">Against SO:</span><span className="siprint-value">{form.soNumber || '—'}</span></div>
             {form.dnNumber && <div className="siprint-info-row"><span className="siprint-label">From DN:</span><span className="siprint-value">{form.dnNumber}</span></div>}
+            <div className="siprint-info-row"><span className="siprint-label">Warehouse:</span><span className="siprint-value">{warehouses.find(w => w.id === form.warehouseId)?.nameEn || '—'}</span></div>
           </div>
         </div>
 
