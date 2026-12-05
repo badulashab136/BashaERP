@@ -309,10 +309,13 @@ export default function StockItemPage() {
   const [stockCategories, setStockCategories] = useState<StockCategory[]>(() => loadStockCategories());
   const [warehouseRefs] = useState<WarehouseRef[]>(() => loadWarehouseRefs());
   const warehouseNames = warehouseRefs.map(w => w.nameEn);
-  const [miniPopover, setMiniPopover]         = useState<'group' | 'category' | 'range' | 'class' | 'type' | null>(null);
+  const [miniPopover, setMiniPopover]         = useState<'group' | 'category' | 'range' | 'class' | 'type' | 'unit' | null>(null);
   const [miniEditId, setMiniEditId]           = useState<string | null>(null);
   const [miniEditName, setMiniEditName]       = useState('');
   const [miniNewName, setMiniNewName]         = useState('');
+  const [units, setUnits]                     = useState<{id:string;nameEn:string;active:boolean}[]>(() => loadUnits());
+  const [miniUnitTarget, setMiniUnitTarget]   = useState<'base' | 'alt'>('base');
+  const unitNames = units.filter(u => u.active !== false).map(u => u.nameEn);
 
   const groupNames    = stockGroups.filter(g => g.active).map(g => g.nameEn);
   const categoryNames = stockCategories.filter(c => c.active).map(c => c.nameEn);
@@ -406,9 +409,20 @@ export default function StockItemPage() {
   const SK_RANGE = 'ksa_erp_range_v1';
   const SK_CLASS = 'ksa_erp_class_v1';
   const SK_TYPE  = 'ksa_erp_type_v1';
+  const SK_UNIT  = 'ksa_erp_unit_v1';
   function saveRanges(d: {id:string;nameEn:string;nameAr:string;active:boolean}[]) { try { localStorage.setItem(SK_RANGE, JSON.stringify(d)); } catch {} }
   function saveClasses(d: {id:string;rangeId:string;nameEn:string;nameAr:string;active:boolean}[]) { try { localStorage.setItem(SK_CLASS, JSON.stringify(d)); } catch {} }
   function saveTypes(d: {id:string;classId:string;nameEn:string;nameAr:string;active:boolean}[]) { try { localStorage.setItem(SK_TYPE, JSON.stringify(d)); } catch {} }
+  function loadUnits(): {id:string;nameEn:string;active:boolean}[] {
+    try {
+      const raw = localStorage.getItem(SK_UNIT);
+      if (raw) { const data = JSON.parse(raw); if (Array.isArray(data)) return data; }
+    } catch {}
+    const seed = ['Pcs', 'Box', 'Carton', 'Kg', 'Ltr', 'Set'].map((n, i) => ({ id: 'unit-seed-' + i, nameEn: n, active: true }));
+    try { localStorage.setItem(SK_UNIT, JSON.stringify(seed)); } catch {}
+    return seed;
+  }
+  function saveUnits(d: {id:string;nameEn:string;active:boolean}[]) { try { localStorage.setItem(SK_UNIT, JSON.stringify(d)); } catch {} }
 
   /* ── Mini popover: range actions ── */
   function miniRangeAdd() {
@@ -476,6 +490,34 @@ export default function StockItemPage() {
     const updated = rctTypes.map(t => t.id === id ? { ...t, nameEn: name } : t);
     saveTypes(updated); setRctTypes(updated);
     setMiniEditId(null); setMiniEditName(''); toast(`✓ Type renamed`);
+  }
+
+  /* ── Mini popover: unit actions ── */
+  function miniUnitAdd() {
+    const name = miniNewName.trim(); if (!name) return;
+    const newItem = { id: 'unit' + Date.now(), nameEn: name, active: true };
+    const updated = [...units, newItem];
+    saveUnits(updated); setUnits(updated);
+    setMiniNewName('');
+    set(miniUnitTarget === 'alt' ? 'altUom' : 'baseUom', name);
+    toast(`✓ Unit "${name}" added`);
+  }
+  function miniUnitDelete(id: string) {
+    const item = units.find(u => u.id === id);
+    const updated = units.filter(u => u.id !== id);
+    saveUnits(updated); setUnits(updated);
+    if (item && form.baseUom === item.nameEn) set('baseUom', '');
+    if (item && form.altUom === item.nameEn) set('altUom', '');
+    toast(`🗑 Unit deleted`);
+  }
+  function miniUnitSaveEdit(id: string) {
+    const name = miniEditName.trim(); if (!name) return;
+    const item = units.find(u => u.id === id);
+    const updated = units.map(u => u.id === id ? { ...u, nameEn: name } : u);
+    saveUnits(updated); setUnits(updated);
+    if (item && form.baseUom === item.nameEn) set('baseUom', name);
+    if (item && form.altUom === item.nameEn) set('altUom', name);
+    setMiniEditId(null); setMiniEditName(''); toast(`✓ Unit renamed`);
   }
 
   /* classification data from masters */
@@ -1083,19 +1125,91 @@ export default function StockItemPage() {
           {/* Base UOM + Alt UOM */}
           <div style={{ marginTop: 20 }}>
             <div className="si-grid-2" style={{ maxWidth: 600 }}>
-              <div className="si-field">
-                <label className="si-label"><span>Base Unit of Measure <span className="si-req">*</span></span></label>
-                <Dropdown options={GROUPS.baseUom} value={form.baseUom} onChange={v => set('baseUom', v)} placeholder="Select UOM" />
-              </div>
-              <div className="si-field">
-                <label className="si-label">
-                  <span>Alternate UOM</span>
-                  <label className="si-toggle" title="Enable alternate unit">
-                    <input type="checkbox" checked={form.enableAltUom} onChange={e => set('enableAltUom', e.target.checked)} />
-                    <span className="si-toggle-slider" />
-                  </label>
+              <div className="si-field" style={{ position: 'relative' }}>
+                <label className="si-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span>Base Unit of Measure <span className="si-req">*</span></span>
+                  <button className="si-manage-link" onClick={() => { setMiniUnitTarget('base'); setMiniPopover(miniPopover === 'unit' && miniUnitTarget === 'base' ? null : 'unit'); setMiniEditId(null); setMiniNewName(''); }}>
+                    <i className="fa-solid fa-gear" /> Manage
+                  </button>
                 </label>
-                <Dropdown options={GROUPS.altUom} value={form.altUom} onChange={v => set('altUom', v)} placeholder="Select Alt UOM" disabled={!form.enableAltUom} />
+                <Dropdown options={unitNames} value={form.baseUom} onChange={v => set('baseUom', v)} placeholder="Select UOM" />
+                {miniPopover === 'unit' && miniUnitTarget === 'base' && (
+                  <div className="si-mini-popover">
+                    <div className="si-mp-head">
+                      <span>Units</span>
+                      <button className="si-mp-close" onClick={closeMiniPopover}><i className="fa-solid fa-xmark" /></button>
+                    </div>
+                    <div className="si-mp-list">
+                      {units.filter(u => u.active !== false).map(u => (
+                        <div key={u.id} className="si-mp-row">
+                          {miniEditId === u.id ? (
+                            <>
+                              <input className="si-mp-edit-input" value={miniEditName} onChange={e => setMiniEditName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') miniUnitSaveEdit(u.id); if (e.key === 'Escape') setMiniEditId(null); }} autoFocus />
+                              <button className="si-mp-act save" onClick={() => miniUnitSaveEdit(u.id)}><i className="fa-solid fa-check" /></button>
+                              <button className="si-mp-act" onClick={() => setMiniEditId(null)}><i className="fa-solid fa-xmark" /></button>
+                            </>
+                          ) : (
+                            <>
+                              <span className="si-mp-name" onClick={() => { set('baseUom', u.nameEn); closeMiniPopover(); }}>{u.nameEn}</span>
+                              <button className="si-mp-act" onClick={() => { setMiniEditId(u.id); setMiniEditName(u.nameEn); }}><i className="fa-solid fa-pencil" /></button>
+                              <button className="si-mp-act del" onClick={() => miniUnitDelete(u.id)}><i className="fa-solid fa-trash" /></button>
+                            </>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                    <div className="si-mp-add">
+                      <input className="si-mp-add-input" placeholder="New unit name…" value={miniNewName} onChange={e => setMiniNewName(e.target.value)} onKeyDown={e => e.key === 'Enter' && miniUnitAdd()} />
+                      <button className="si-mp-add-btn" onClick={miniUnitAdd}><i className="fa-solid fa-plus" /> Add</button>
+                    </div>
+                  </div>
+                )}
+              </div>
+              <div className="si-field" style={{ position: 'relative' }}>
+                <label className="si-label" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span>Alternate UOM</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <button className="si-manage-link" onClick={() => { setMiniUnitTarget('alt'); setMiniPopover(miniPopover === 'unit' && miniUnitTarget === 'alt' ? null : 'unit'); setMiniEditId(null); setMiniNewName(''); }}>
+                      <i className="fa-solid fa-gear" /> Manage
+                    </button>
+                    <label className="si-toggle" title="Enable alternate unit">
+                      <input type="checkbox" checked={form.enableAltUom} onChange={e => set('enableAltUom', e.target.checked)} />
+                      <span className="si-toggle-slider" />
+                    </label>
+                  </div>
+                </label>
+                <Dropdown options={unitNames} value={form.altUom} onChange={v => set('altUom', v)} placeholder="Select Alt UOM" disabled={!form.enableAltUom} />
+                {miniPopover === 'unit' && miniUnitTarget === 'alt' && (
+                  <div className="si-mini-popover">
+                    <div className="si-mp-head">
+                      <span>Units</span>
+                      <button className="si-mp-close" onClick={closeMiniPopover}><i className="fa-solid fa-xmark" /></button>
+                    </div>
+                    <div className="si-mp-list">
+                      {units.filter(u => u.active !== false).map(u => (
+                        <div key={u.id} className="si-mp-row">
+                          {miniEditId === u.id ? (
+                            <>
+                              <input className="si-mp-edit-input" value={miniEditName} onChange={e => setMiniEditName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') miniUnitSaveEdit(u.id); if (e.key === 'Escape') setMiniEditId(null); }} autoFocus />
+                              <button className="si-mp-act save" onClick={() => miniUnitSaveEdit(u.id)}><i className="fa-solid fa-check" /></button>
+                              <button className="si-mp-act" onClick={() => setMiniEditId(null)}><i className="fa-solid fa-xmark" /></button>
+                            </>
+                          ) : (
+                            <>
+                              <span className="si-mp-name" onClick={() => { set('altUom', u.nameEn); closeMiniPopover(); }}>{u.nameEn}</span>
+                              <button className="si-mp-act" onClick={() => { setMiniEditId(u.id); setMiniEditName(u.nameEn); }}><i className="fa-solid fa-pencil" /></button>
+                              <button className="si-mp-act del" onClick={() => miniUnitDelete(u.id)}><i className="fa-solid fa-trash" /></button>
+                            </>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                    <div className="si-mp-add">
+                      <input className="si-mp-add-input" placeholder="New unit name…" value={miniNewName} onChange={e => setMiniNewName(e.target.value)} onKeyDown={e => e.key === 'Enter' && miniUnitAdd()} />
+                      <button className="si-mp-add-btn" onClick={miniUnitAdd}><i className="fa-solid fa-plus" /> Add</button>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
             {form.enableAltUom && (
