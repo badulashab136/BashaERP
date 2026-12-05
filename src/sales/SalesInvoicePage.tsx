@@ -10,6 +10,7 @@ import { fetchSalesDocuments, upsertSalesDocument, deleteSalesDocument, type Sal
 import { nextDocumentNumber } from '../lib/numbering';
 import { patchMasterRowData, appendToMasterRowArray, newRowId } from '../lib/masterRows';
 import { fetchUserProfile } from '../lib/userProfiles';
+import ItemHistoryPopup from '../components/ItemHistoryPopup';
 
 /* ─── Types ─── */
 interface SILine {
@@ -455,6 +456,7 @@ export default function SalesInvoicePage() {
   // 'so' = raised from an Approved Sales Order/Delivery Note (existing flow, unchanged).
   // 'direct' = Direct Invoice — customer and line items picked right here, no SO required.
   const [mode, setMode] = useState<'so' | 'direct'>('so');
+  const [historyLine, setHistoryLine] = useState<SILine | null>(null);
   const [customers, setCustomers] = useState<CustomerRef[]>(loadCustomerRefs);
   // A Salesman only sees/creates invoices for customers linked to their own
   // salesman record (set by an admin on the Team & Roles page).
@@ -1179,22 +1181,36 @@ export default function SalesInvoicePage() {
                   <td className="si-cell-muted">{idx + 1}</td>
                   <td className="si-cell-muted">{l.code || '—'}</td>
                   <td>
-                    {mode === 'direct' ? (
-                      <SearchableDropdown
-                        options={items.map(i => i.nameEn)}
-                        value={l.description}
-                        onChange={v => setLineItemDirect(l.id, v)}
-                        placeholder={items.length ? 'Search or add item' : 'No stock items set up yet'}
-                        allowFreeText={false}
-                        emptyLabel="No matching stock item"
-                        onAddNew={v => {
-                          savePendingDraft({ invoice: form, wasEditing: editing, pendingKind: 'item', pendingName: v, pendingLineId: l.id });
-                          navigate(`/stockitem?quickAdd=${encodeURIComponent(v)}&returnTo=sales-invoice`);
-                        }}
-                      />
-                    ) : (
-                      <span className="si-cell-muted">{l.description}</span>
-                    )}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        {mode === 'direct' ? (
+                          <SearchableDropdown
+                            options={items.map(i => i.nameEn)}
+                            value={l.description}
+                            onChange={v => setLineItemDirect(l.id, v)}
+                            placeholder={items.length ? 'Search or add item' : 'No stock items set up yet'}
+                            allowFreeText={false}
+                            emptyLabel="No matching stock item"
+                            onAddNew={v => {
+                              savePendingDraft({ invoice: form, wasEditing: editing, pendingKind: 'item', pendingName: v, pendingLineId: l.id });
+                              navigate(`/stockitem?quickAdd=${encodeURIComponent(v)}&returnTo=sales-invoice`);
+                            }}
+                          />
+                        ) : (
+                          <span className="si-cell-muted">{l.description}</span>
+                        )}
+                      </div>
+                      {l.itemId && (
+                        <button
+                          type="button"
+                          className="si-action-btn"
+                          title="Item history"
+                          onClick={() => setHistoryLine(l)}
+                        >
+                          <i className="fa-solid fa-clock-rotate-left" />
+                        </button>
+                      )}
+                    </div>
                   </td>
                   <td className="si-cell-muted">{l.unit || '—'}</td>
                   <td><input className="si-mini-input" type="number" min="0" value={l.qty === 0 ? '' : l.qty} onChange={e => setLineField(l.id, 'qty', e.target.value === '' ? 0 : parseFloat(e.target.value) || 0)} /></td>
@@ -1458,6 +1474,17 @@ export default function SalesInvoicePage() {
     </div>
 
       {toasts.map(t => <div key={t.id} className="si-toast">{t.msg}</div>)}
+
+      {historyLine && (
+        <ItemHistoryPopup
+          itemId={historyLine.itemId}
+          itemName={historyLine.description}
+          itemCode={historyLine.code}
+          itemUnit={historyLine.unit}
+          companyId={companyId}
+          onClose={() => setHistoryLine(null)}
+        />
+      )}
     </div>
   );
 }
