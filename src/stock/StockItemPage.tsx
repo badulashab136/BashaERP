@@ -64,6 +64,11 @@ interface StockItem {
    *  from the Stock Adjustments screen. Optional so existing items (and the
    *  seed data below) don't need a migration — missing means none yet. */
   stockLedgerEntries?: StockLedgerEntry[];
+  /** Off hides the item from every Sales/Purchase item picker (new lines
+   *  only — existing documents, stock balances and the Item History popup
+   *  are unaffected). Optional, like stockLedgerEntries above: missing means
+   *  active, so no migration is needed for existing items. */
+  active?: boolean;
 }
 
 export interface StockLedgerEntry {
@@ -111,7 +116,7 @@ const BLANK_ITEM: StockItem = {
   supplyType: 'Goods', zatcaReason: '',
   stdCost: 0, stdSellingPrice: 0, wholesaleRate: 0, mrpRate: 0,
   reorderLevel: 0, moqQty: 1, leadTimeDays: 7, defaultSupplier: '',
-  godowns: [],
+  godowns: [], active: true,
 };
 
 const INITIAL_KSA_ITEMS: StockItem[] = [
@@ -748,6 +753,7 @@ export default function StockItemPage() {
                     <div style={{ fontWeight: 600, fontSize: 13.5, color: '#111827', display: 'flex', alignItems: 'center', gap: 8 }}>
                       {it.nameEn}
                       <span className="si-badge si-badge-blue" style={{ fontSize: 10 }}>{it.id}</span>
+                      {it.active === false && <span className="si-badge si-badge-red" style={{ fontSize: 10 }}>Inactive</span>}
                     </div>
                     <div style={{ fontSize: 12, color: '#6b7280', marginTop: 2, display: 'flex', gap: 12 }}>
                       <span><span style={{ fontFamily: 'JetBrains Mono, monospace' }}>{it.skuCode}</span></span>
@@ -1187,6 +1193,22 @@ export default function StockItemPage() {
 
                 {/* RIGHT — batch toggles */}
                 <div className="si-col-side">
+                  <div className="si-section si-section-full">
+                    <div className="si-section-header">
+                      <i className="fa-solid fa-toggle-on" />
+                      <span>Status</span>
+                    </div>
+                    <div className="si-toggle-row">
+                      <div>
+                        <div className="si-toggle-row-label">Active</div>
+                        <div className="si-toggle-row-sub">Off hides this item from Sales/Purchase pickers for new lines — existing documents are unaffected</div>
+                      </div>
+                      <label className="si-toggle">
+                        <input type="checkbox" checked={form.active !== false} onChange={e => set('active', e.target.checked)} />
+                        <span className="si-toggle-slider" />
+                      </label>
+                    </div>
+                  </div>
                   <div className="si-section si-section-full">
                     <div className="si-section-header">
                       <i className="fa-solid fa-layer-group" />

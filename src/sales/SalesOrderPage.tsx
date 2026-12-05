@@ -82,7 +82,7 @@ function loadStockItemRefs(): StockItemRef[] {
     if (raw) {
       const data = JSON.parse(raw);
       if (Array.isArray(data)) {
-        return data.map((it: any) => ({
+        return data.filter((it: any) => it.active !== false).map((it: any) => ({
           id: it.id, nameEn: it.nameEn, skuCode: it.skuCode, baseUom: it.baseUom,
           stdSellingPrice: it.stdSellingPrice || 0, wholesaleRate: it.wholesaleRate || 0,
           vatRate: typeof it.vatRate === 'number' ? it.vatRate : 0,
