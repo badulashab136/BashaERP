@@ -202,8 +202,10 @@ interface POFormState {
   lines: Line[];
 }
 
-function blankLine(vatPct: number): Line {
-  return { itemId: '', code: '', nameEn: '', unit: '', qty: 1, rate: 0, discPct: 0, vatPct };
+function blankLine(_vatPct: number): Line {
+  // Qty and VAT% stay blank (0) until an item is actually picked for this
+  // line — only Disc% defaults to 0 outright, since it has no "unset" state.
+  return { itemId: '', code: '', nameEn: '', unit: '', qty: 0, rate: 0, discPct: 0, vatPct: 0 };
 }
 
 function blankPOForm(docNumber: string, warehouses: string[]): POFormState {
@@ -323,7 +325,18 @@ function POTab({ companyId, docs, suppliers, stockItems, warehouses, creditorGro
 
   function pickItem(idx: number, itemId: string) {
     const it = stockItems.find((s) => s.id === itemId);
-    updateLine(idx, { itemId, code: it?.code || '', nameEn: it?.nameEn || '', unit: it?.unit || '', rate: it?.cost || 0 });
+    const defaultVat = form.supplierGroup === 'Local SAR' ? 15 : 0;
+    updateLine(idx, {
+      itemId,
+      code: it?.code || '',
+      nameEn: it?.nameEn || '',
+      unit: it?.unit || '',
+      rate: it?.cost || 0,
+      // Now that an item is chosen, fill in a sensible Qty and VAT% —
+      // these stay blank (0) on an empty line with no item picked yet.
+      qty: it ? 1 : 0,
+      vatPct: it ? defaultVat : 0,
+    });
   }
 
   function addLine() {
@@ -781,17 +794,17 @@ function POTab({ companyId, docs, suppliers, stockItems, warehouses, creditorGro
                             </td>
                             <td className="pur-text-center">{l.unit}</td>
                             <td>
-                              <input type="number" className="pur-u-in" min={0} step="0.01" value={l.qty} disabled={!editable} onChange={(e) => updateLine(idx, { qty: Number(e.target.value) })} />
+                              <input type="number" className="pur-u-in" min={0} step="0.01" value={l.itemId ? l.qty : ''} placeholder="—" disabled={!editable || !l.itemId} onChange={(e) => updateLine(idx, { qty: Number(e.target.value) })} />
                             </td>
                             <td>
-                              <input type="number" className="pur-u-in" min={0} step="0.01" value={l.rate} disabled={!editable || isRfq} onChange={(e) => updateLine(idx, { rate: Number(e.target.value) })} />
+                              <input type="number" className="pur-u-in" min={0} step="0.01" value={l.itemId ? l.rate : ''} placeholder="—" disabled={!editable || isRfq || !l.itemId} onChange={(e) => updateLine(idx, { rate: Number(e.target.value) })} />
                             </td>
                             <td>
-                              <input type="number" className="pur-u-in" min={0} step="0.5" value={l.discPct ?? 0} disabled={!editable || isRfq} onChange={(e) => updateLine(idx, { discPct: Number(e.target.value) })} />
+                              <input type="number" className="pur-u-in" min={0} step="0.5" value={l.itemId ? (l.discPct ?? 0) : ''} placeholder="—" disabled={!editable || isRfq || !l.itemId} onChange={(e) => updateLine(idx, { discPct: Number(e.target.value) })} />
                             </td>
                             <td className="pur-text-right">{isRfq ? 'TBD' : fmt(lineTaxable)}</td>
                             <td>
-                              <input type="number" className="pur-u-in" min={0} step="1" value={l.vatPct} disabled={!editable || isRfq} onChange={(e) => updateLine(idx, { vatPct: Number(e.target.value) })} />
+                              <input type="number" className="pur-u-in" min={0} step="1" value={l.itemId ? l.vatPct : ''} placeholder="—" disabled={!editable || isRfq || !l.itemId} onChange={(e) => updateLine(idx, { vatPct: Number(e.target.value) })} />
                             </td>
                             <td className="pur-text-right">{isRfq ? 'TBD' : fmt(vatAmt)}</td>
                             <td className="pur-text-right pur-po-line-total">{isRfq ? 'TBD' : fmt(lineTaxable + vatAmt)}</td>
