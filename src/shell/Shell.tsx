@@ -311,6 +311,9 @@ export function Shell() {
     if (key === 'importdata') {
       navigate('/import-data');
     }
+    if (key === 'purchasing') {
+      navigate('/purchasing');
+    }
   }
 
   const q = filter.toLowerCase();

@@ -5,6 +5,7 @@ import { ChartOfAccountsConnected } from './accounts/ChartOfAccountsConnected';
 import { BusinessMastersConnected } from './masters/BusinessMastersConnected';
 import { EmployeeMasterConnected } from './people/EmployeeMasterConnected';
 import { ImportDataConnected } from './importdata/ImportDataConnected';
+import { PurchasingConnected } from './purchase/PurchasingConnected';
 
 // All page content has been removed for now ("remove all the content except
 // sidebar" — we're rebuilding from scratch). Every URL under the Shell just
@@ -23,6 +24,7 @@ export function AppRoutes() {
         <Route path="masters" element={<BusinessMastersConnected />} />
         <Route path="employees" element={<EmployeeMasterConnected />} />
         <Route path="import-data" element={<ImportDataConnected />} />
+        <Route path="purchasing" element={<PurchasingConnected />} />
         <Route path="*" element={null} />
       </Route>
     </Routes>
