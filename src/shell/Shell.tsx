@@ -70,81 +70,11 @@ interface SbGroup {
   sections: SbSection[];
 }
 
-// Order requested: Dashboard, Sales, Purchasing, Inventory, Dispatch,
-// Accounting, People, Admin, Masters.
-const GROUPS: SbGroup[] = [
-  {
-    key: 'dashboard', label: 'Dashboard', icon: 'fa-gauge-high',
-    sections: [{ items: [
-      { key: 'dashboard', title: 'Dashboard', icon: 'fa-gauge-high' },
-    ] }],
-  },
-  {
-    key: 'sales', label: 'Sales', icon: 'fa-file-signature',
-    sections: [
-      { label: 'Transactions', items: [
-        { key: 'salesorder', title: 'Sales Orders', icon: 'fa-file-signature' },
-        { key: 'deliverynote', title: 'Delivery Notes', icon: 'fa-truck-ramp-box' },
-        { key: 'salesinvoice', title: 'Sales Invoices', icon: 'fa-file-invoice-dollar' },
-        { key: 'creditnote', title: 'Credit Notes', icon: 'fa-rotate-left' },
-      ] },
-      { label: 'Reports', items: [
-        { key: 'customerstatement', title: 'Customer Statement', icon: 'fa-file-lines' },
-        { key: 'pricelist', title: 'Price List', icon: 'fa-tags' },
-        { key: 'costofsales', title: 'Cost of Sales', icon: 'fa-coins' },
-      ] },
-    ],
-  },
-  {
-    key: 'purchasing', label: 'Purchasing', icon: 'fa-cart-shopping',
-    sections: [{ items: [
-      { key: 'purchasing', title: 'Purchasing', icon: 'fa-cart-shopping' },
-    ] }],
-  },
-  {
-    key: 'inventory', label: 'Inventory', icon: 'fa-warehouse',
-    sections: [{ items: [
-      { key: 'inventory', title: 'Inventory', icon: 'fa-warehouse' },
-    ] }],
-  },
-  {
-    key: 'dispatch', label: 'Dispatch', icon: 'fa-truck-fast',
-    sections: [{ items: [
-      { key: 'dispatchmanagement', title: 'Dispatch Management', icon: 'fa-truck-fast' },
-    ] }],
-  },
-  {
-    key: 'accounting', label: 'Accounting', icon: 'fa-percent',
-    sections: [{ items: [
-      { key: 'vatreturn', title: 'VAT Return', icon: 'fa-percent' },
-      { key: 'arapaging', title: 'AR/AP Aging', icon: 'fa-hourglass-half' },
-      { key: 'receiptvoucher', title: 'Receipt Voucher', icon: 'fa-hand-holding-dollar' },
-      { key: 'paymentvoucher', title: 'Payment Voucher', icon: 'fa-money-bill-transfer' },
-    ] }],
-  },
-  {
-    key: 'people', label: 'People', icon: 'fa-users',
-    sections: [{ items: [
-      { key: 'orgchart', title: 'Organization Chart', icon: 'fa-sitemap' },
-      { key: 'chat', title: 'Internal Chat', icon: 'fa-comments' },
-    ] }],
-  },
-  {
-    key: 'admin', label: 'Admin', icon: 'fa-user-shield',
-    sections: [{ items: [
-      { key: 'team', title: 'Team & Roles', icon: 'fa-user-shield' },
-    ] }],
-  },
-  {
-    key: 'masters', label: 'Masters', icon: 'fa-database',
-    sections: [{ items: [
-      { key: 'company',   title: 'Company Profile',   icon: 'fa-building'       },
-      { key: 'businessmasters', title: 'Business Masters', icon: 'fa-address-book' },
-      { key: 'importdata', title: 'Import Data', icon: 'fa-file-import' },
-      { key: 'accounts',     title: 'Chart of Accounts',  icon: 'fa-book'           },
-    ] }],
-  },
-];
+// Cleared — rebuilding the sidebar from scratch, group by group.
+// (Previously: Dashboard, Sales, Purchasing, Inventory, Dispatch, Accounting,
+// People, Admin, Masters — all screens still exist in SCREENS/routes above and
+// are reachable by direct URL; only the sidebar navigation was removed.)
+const GROUPS: SbGroup[] = [];
 
 function todayStr() {
   const d = new Date();
