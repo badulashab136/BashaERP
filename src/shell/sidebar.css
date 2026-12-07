@@ -17,12 +17,18 @@
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Inter', sans-serif; font-size: 13px; }
-body { background: var(--bg); color: var(--text); height: 100vh; overflow: hidden; }
+/* 100dvh (with 100vh as a fallback for older engines) instead of plain 100vh:
+   a mobile browser's own collapsing/expanding address bar (and a Chrome
+   Custom Tab's own top/bottom chrome, as when a page is opened from another
+   app) makes 100vh taller than what's actually visible, which pushed our
+   fixed bottom tab bar below the fold — 100dvh tracks the real visible area. */
+body { background: var(--bg); color: var(--text); height: 100vh; height: 100dvh; overflow: hidden; }
 
 /* ── Shell wrapper ──────────────────────────────────────────────────────────── */
 .erp-shell {
   display: flex;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
 }
 
@@ -362,6 +368,7 @@ body { background: var(--bg); color: var(--text); height: 100vh; overflow: hidde
 .erp-shell-mobile {
   flex-direction: column;
   height: 100vh;
+  height: 100dvh;
 }
 
 .sb-mobile-topbar {
