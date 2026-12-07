@@ -285,15 +285,17 @@ export function Shell() {
   // Most menu items are NOT wired to navigation yet, on purpose — this pass is
   // the visual layout only ("keep as text first, we'll build later"). Clicking
   // one just opens/highlights it in the sidebar; it does not change the page.
-  // "Company Profile" is the one screen that's actually been built so far
-  // (it lives outside the Shell, at /company-profile), so it's wired for real.
+  // "Company Profile" is the one screen that's actually been built so far, so
+  // it's wired for real — to /company, mounted inside this Shell so the
+  // sidebar stays visible. (A separate standalone copy also lives at
+  // /company-profile, outside the Shell, for no-login access.)
   function selectScreen(key: string) {
     const owner = visibleGroups.find((g) => g.sections.some((s) => s.items.some((it) => it.key === key)));
     if (owner) {
       setOpenGroups((prev) => (accordion ? { [owner.key]: true } : { ...prev, [owner.key]: true }));
     }
     if (key === 'company') {
-      navigate('/company-profile');
+      navigate('/company');
     }
   }
 
