@@ -70,11 +70,18 @@ interface SbGroup {
   sections: SbSection[];
 }
 
-// Cleared — rebuilding the sidebar from scratch, group by group.
-// (Previously: Dashboard, Sales, Purchasing, Inventory, Dispatch, Accounting,
-// People, Admin, Masters — all screens still exist in SCREENS/routes above and
-// are reachable by direct URL; only the sidebar navigation was removed.)
-const GROUPS: SbGroup[] = [];
+// Rebuilding the sidebar group by group — Masters added back first.
+const GROUPS: SbGroup[] = [
+  {
+    key: 'masters', label: 'Masters', icon: 'fa-database',
+    sections: [{ items: [
+      { key: 'company',   title: 'Company Profile',   icon: 'fa-building'       },
+      { key: 'businessmasters', title: 'Business Masters', icon: 'fa-address-book' },
+      { key: 'importdata', title: 'Import Data', icon: 'fa-file-import' },
+      { key: 'accounts',     title: 'Chart of Accounts',  icon: 'fa-book'           },
+    ] }],
+  },
+];
 
 function todayStr() {
   const d = new Date();
