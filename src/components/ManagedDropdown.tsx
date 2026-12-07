@@ -54,7 +54,7 @@ export function ManagedDropdown({
   function openPanel() {
     const rect = triggerRef.current?.getBoundingClientRect();
     if (rect) {
-      setPos({ top: rect.bottom + 3, left: rect.left, width: Math.max(rect.width, 260) });
+      setPos({ top: rect.bottom - 2, left: rect.left, width: Math.max(rect.width, 260) });
     }
     setOpen(true);
   }
@@ -98,12 +98,13 @@ export function ManagedDropdown({
       <button
         ref={triggerRef}
         type="button"
-        className={`mdd-trigger${underlineClass ? ` ${underlineClass}` : ''}`}
+        className={`mdd-trigger${open ? ' mdd-trigger-open' : ''}`}
+        data-field-style={underlineClass}
         disabled={disabled}
         onClick={() => (open ? closePanel() : openPanel())}
       >
         <span className={selected ? '' : 'mdd-placeholder'}>{selected ? selected.label : placeholder}</span>
-        <i className="fa-solid fa-chevron-down mdd-chev" />
+        <i className={`fa-solid fa-chevron-down mdd-chev${open ? ' mdd-chev-open' : ''}`} />
       </button>
 
       {open && !disabled && pos &&
