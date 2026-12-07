@@ -23,6 +23,10 @@ interface POLine {
   price: number;
   discPct: number;
   vatPct: number;
+  /** Supplier-confirmed expected delivery date for this specific line — only
+   * meaningful once the PO's pricing stage is 'Confirmed' (see pricingStageOf).
+   * Replaces the old single document-level ETA field. */
+  eta: string;
 }
 
 type POStatus = 'Draft' | 'Pending Approval' | 'Approved' | 'Rejected' | 'Received' | 'Cancelled';
@@ -58,10 +62,14 @@ interface PurchaseOrder {
    * order; 0 means not yet set. Used to show a SAR-equivalent total and to
    * carry a SAR value through to the Purchase Invoice for the same order. */
   exchangeRate: number;
-  /** Expected delivery date the supplier confirms alongside price — stored in
-   * the shared table's existing (till now unused) expected_arrival_date column. */
-  eta: string;
   reference: string;
+  /** Supplier's confirmation reference/date for a foreign-currency PO's pricing
+   * stage (see pricingStageOf) — reuses the shared table's order_confirmation_*
+   * columns, which until now only Goods In Transit wrote to (on its own rows).
+   * Each line's own ETA lives on the line itself (POLine.eta) instead of one
+   * document-level date. */
+  supplierConfirmationRef: string;
+  supplierConfirmationDate: string;
 
   lines: POLine[];
   notes: string;
@@ -141,6 +149,18 @@ function isForeignSupplierRef(s: SupplierRef | undefined): boolean {
   if (!s) return false;
   if (s.supplierType) return s.supplierType === 'Import';
   return s.country.trim() !== '' && s.country.trim().toLowerCase() !== 'saudi arabia';
+}
+
+/** Only a foreign-currency PO goes through the Unpriced → Supplier Confirmed
+ * staging workflow; a local SAR order is priced immediately as before. */
+function isForeignCurrencyPO(po: { currency: string }): boolean {
+  return (po.currency || 'SAR') !== 'SAR';
+}
+/** 'Unpriced' until the supplier's price/ETA confirmation is recorded; a
+ * local-currency PO is always treated as already Confirmed. */
+function pricingStageOf(po: PurchaseOrder): 'Unpriced' | 'Confirmed' {
+  if (!isForeignCurrencyPO(po)) return 'Confirmed';
+  return po.supplierConfirmationDate ? 'Confirmed' : 'Unpriced';
 }
 function composeAddress(s: any): string {
   const parts = [
@@ -256,7 +276,7 @@ function uid() { return crypto.randomUUID(); }
 function lineUid() { return 'ln-' + Math.random().toString(36).slice(2, 9); }
 
 function blankLine(): POLine {
-  return { id: lineUid(), itemId: '', description: '', code: '', unit: '', qty: 0, price: 0, discPct: 0, vatPct: 0 };
+  return { id: lineUid(), itemId: '', description: '', code: '', unit: '', qty: 0, price: 0, discPct: 0, vatPct: 0, eta: '' };
 }
 
 function nextPoNumber(list: PurchaseOrder[]) {
@@ -277,7 +297,8 @@ function blankPO(list: PurchaseOrder[]): PurchaseOrder {
     warehouseId: '',
     buyerName: '',
     deliveryDate: '', deliveryAddress: '', shippingTerms: '',
-    currency: 'SAR', exchangeRate: 0, eta: '', reference: '',
+    currency: 'SAR', exchangeRate: 0, reference: '',
+    supplierConfirmationRef: '', supplierConfirmationDate: '',
     lines: [blankLine()],
     notes: '',
     approverName: loadDefaultPOApprover(),
@@ -318,9 +339,9 @@ function poToRow(po: PurchaseOrder, companyId: string): PurchaseDocRow & { compa
     reference: po.reference || null,
     supplier_invoice_no: null,
     supplier_invoice_date: null,
-    order_confirmation_date: null, order_confirmation_ref: null,
+    order_confirmation_date: po.supplierConfirmationDate || null, order_confirmation_ref: po.supplierConfirmationRef || null,
     loading_date: null, shipped_date: null, carrier: null, tracking_no: null,
-    expected_arrival_date: po.eta || null, actual_arrival_date: null,
+    expected_arrival_date: null, actual_arrival_date: null,
     lines: po.lines,
     notes: po.notes || null,
     approver_name: po.approverName || null,
@@ -331,7 +352,7 @@ function poToRow(po: PurchaseOrder, companyId: string): PurchaseDocRow & { compa
 }
 
 function rowToPo(r: PurchaseDocRow): PurchaseOrder {
-  return {
+  const po: PurchaseOrder = {
     id: r.id,
     poNumber: r.doc_number,
     status: (r.status as POStatus) || 'Draft',
@@ -353,13 +374,21 @@ function rowToPo(r: PurchaseDocRow): PurchaseOrder {
     shippingTerms: r.shipping_terms || '',
     currency: r.currency || 'SAR',
     exchangeRate: r.exchange_rate ?? 0,
-    eta: r.expected_arrival_date || '',
     reference: r.reference || '',
-    lines: (r.lines as unknown as POLine[]) || [],
+    supplierConfirmationRef: r.order_confirmation_ref || '',
+    supplierConfirmationDate: r.order_confirmation_date || '',
+    lines: ((r.lines as unknown as POLine[]) || []).map(l => ({ ...l, eta: l.eta || '' })),
     notes: r.notes || '',
     approverName: r.approver_name || '',
     approvedOn: r.approved_on || '',
   };
+  // Self-heal: an older foreign-currency PO saved before this staging workflow
+  // existed already has real prices but no confirmation date recorded — treat
+  // it as already Confirmed rather than showing it as freshly Unpriced.
+  if (isForeignCurrencyPO(po) && !po.supplierConfirmationDate && po.lines.some(l => (l.price || 0) > 0)) {
+    po.supplierConfirmationDate = po.poDate;
+  }
+  return po;
 }
 
 /* ─── Line math ─── */
@@ -543,6 +572,9 @@ export default function PurchaseOrderPage() {
   function setLineField(lineId: string, field: 'qty' | 'price' | 'discPct' | 'vatPct', value: number) {
     setForm(f => ({ ...f, lines: f.lines.map(l => l.id === lineId ? { ...l, [field]: value } : l) }));
   }
+  function setLineEta(lineId: string, value: string) {
+    setForm(f => ({ ...f, lines: f.lines.map(l => l.id === lineId ? { ...l, eta: value } : l) }));
+  }
 
   function submitForApproval() {
     setForm(f => ({ ...f, status: 'Pending Approval' }));
@@ -619,6 +651,8 @@ export default function PurchaseOrderPage() {
 
   const totals = poTotals(form.lines);
   const isImportSupplierSelected = isForeignSupplierRef(suppliers.find(s => s.id === form.supplierId));
+  const stage = pricingStageOf(form);
+  const priceLocked = isForeignCurrencyPO(form) && stage === 'Unpriced';
 
   /* ── List view ── */
   if (view === 'list') {
@@ -665,7 +699,12 @@ export default function PurchaseOrderPage() {
                     <td>{p.poDate}</td>
                     <td>{warehouseLabel(p.warehouseId)}</td>
                     <td><span className={`po-status-badge po-status-${p.status.toLowerCase().replace(' ', '-')}`}>{p.status}</span></td>
-                    <td style={{ textAlign: 'right' }}>{p.currency || 'SAR'} {money(t.total)}</td>
+                    <td style={{ textAlign: 'right' }}>
+                      {p.currency || 'SAR'} {money(t.total)}
+                      {isForeignCurrencyPO(p) && pricingStageOf(p) === 'Unpriced' && (
+                        <span className="po-unpriced-chip">Unpriced</span>
+                      )}
+                    </td>
                     <td className="po-row-actions">
                       {(p.status === 'Approved' || p.status === 'Received') && (
                         <>
@@ -910,16 +949,51 @@ export default function PurchaseOrderPage() {
                 </div>
               </div>
             )}
-            <div className="po-inline-row">
-              <label className="po-inline-label">Expected delivery (ETA)</label>
-              <div className="po-inline-value">
-                <input className="line-input" type="date" value={form.eta} onChange={e => setForm(f => ({ ...f, eta: e.target.value }))} />
-              </div>
-            </div>
+            {isForeignCurrencyPO(form) && stage === 'Confirmed' && (
+              <>
+                <div className="po-inline-row">
+                  <label className="po-inline-label">Confirm ref</label>
+                  <div className="po-inline-value">
+                    <input className="line-input" value={form.supplierConfirmationRef} onChange={e => setForm(f => ({ ...f, supplierConfirmationRef: e.target.value }))} placeholder="Supplier quote / PI reference" />
+                  </div>
+                </div>
+                <div className="po-inline-row">
+                  <label className="po-inline-label">Confirm date</label>
+                  <div className="po-inline-value">
+                    <input className="line-input" type="date" value={form.supplierConfirmationDate} onChange={e => setForm(f => ({ ...f, supplierConfirmationDate: e.target.value }))} />
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         </div>
       </div>
       </div>
+
+      {isForeignCurrencyPO(form) && (
+        <div className="minimal-card">
+          <div className="section-heading">Supplier confirmation stage</div>
+          <div className="po-stage-toggle">
+            <button
+              type="button"
+              className={`po-pill-btn ${stage === 'Unpriced' ? 'po-pill-confirm' : 'po-pill-outline'}`}
+              onClick={() => setForm(f => ({ ...f, supplierConfirmationRef: '', supplierConfirmationDate: '' }))}
+            >
+              1. Unpriced PO
+            </button>
+            <button
+              type="button"
+              className={`po-pill-btn ${stage === 'Confirmed' ? 'po-pill-confirm' : 'po-pill-outline'}`}
+              onClick={() => setForm(f => ({ ...f, supplierConfirmationDate: f.supplierConfirmationDate || new Date().toISOString().slice(0, 10) }))}
+            >
+              2. Supplier Confirmed
+            </button>
+          </div>
+          {stage === 'Unpriced' && (
+            <div className="po-stage-hint">Send this PO to the supplier for price &amp; delivery confirmation — price, VAT and line ETA stay locked until confirmed.</div>
+          )}
+        </div>
+      )}
 
       {/* Line items */}
       <div className="minimal-card">
@@ -945,6 +1019,7 @@ export default function PurchaseOrderPage() {
                 <th style={{ width: 65 }}>VAT %</th>
                 <th style={{ width: 90, textAlign: 'right' }}>VAT Amt</th>
                 <th style={{ width: 100, textAlign: 'right' }}>Total</th>
+                <th style={{ width: 110 }}>Line ETA</th>
                 <th style={{ width: 32 }}></th>
               </tr>
             </thead>
@@ -986,17 +1061,18 @@ export default function PurchaseOrderPage() {
                   </td>
                   <td className="po-cell-muted">{l.unit || '—'}</td>
                   <td><input className="po-mini-input" type="number" min="0" value={l.qty === 0 ? '' : l.qty} onChange={e => setLineField(l.id, 'qty', e.target.value === '' ? 0 : parseFloat(e.target.value) || 0)} /></td>
-                  <td><input className="po-mini-input" type="number" min="0" step="0.01" value={l.price === 0 ? '' : l.price} onChange={e => setLineField(l.id, 'price', e.target.value === '' ? 0 : parseFloat(e.target.value) || 0)} /></td>
+                  <td><input className="po-mini-input" type="number" min="0" step="0.01" disabled={priceLocked} placeholder={priceLocked ? 'TBD' : undefined} value={l.price === 0 ? '' : l.price} onChange={e => setLineField(l.id, 'price', e.target.value === '' ? 0 : parseFloat(e.target.value) || 0)} /></td>
                   <td><input className="po-mini-input" type="number" min="0" max="100" step="0.1" value={l.discPct} onChange={e => setLineField(l.id, 'discPct', parseFloat(e.target.value) || 0)} /></td>
-                  <td className="po-cell-strong" style={{ textAlign: 'right' }}>{money(lineTaxable(l))}</td>
-                  <td><input className="po-mini-input" type="number" min="0" max="100" step="0.5" disabled={isImportSupplierSelected} value={!l.itemId ? '' : l.vatPct} onChange={e => setLineField(l.id, 'vatPct', e.target.value === '' ? 0 : parseFloat(e.target.value) || 0)} /></td>
-                  <td className="po-cell-muted" style={{ textAlign: 'right' }}>{money(lineVatAmt(l))}</td>
-                  <td className="po-cell-strong" style={{ textAlign: 'right' }}>{money(lineTotal(l))}</td>
+                  <td className="po-cell-strong" style={{ textAlign: 'right' }}>{priceLocked ? '—' : money(lineTaxable(l))}</td>
+                  <td><input className="po-mini-input" type="number" min="0" max="100" step="0.5" disabled={isImportSupplierSelected || priceLocked} value={!l.itemId ? '' : l.vatPct} onChange={e => setLineField(l.id, 'vatPct', e.target.value === '' ? 0 : parseFloat(e.target.value) || 0)} /></td>
+                  <td className="po-cell-muted" style={{ textAlign: 'right' }}>{priceLocked ? '—' : money(lineVatAmt(l))}</td>
+                  <td className="po-cell-strong" style={{ textAlign: 'right' }}>{priceLocked ? '—' : money(lineTotal(l))}</td>
+                  <td><input className="po-mini-input" type="date" disabled={priceLocked} value={l.eta} onChange={e => setLineEta(l.id, e.target.value)} /></td>
                   <td><button className="po-action-btn danger" onClick={() => removeLine(l.id)} title="Remove"><i className="fa-solid fa-xmark" /></button></td>
                 </tr>
               ))}
               {form.lines.length === 0 && (
-                <tr><td colSpan={12} className="po-empty-row">No lines yet</td></tr>
+                <tr><td colSpan={13} className="po-empty-row">No lines yet</td></tr>
               )}
             </tbody>
           </table>
@@ -1014,16 +1090,22 @@ export default function PurchaseOrderPage() {
         <div className="minimal-card">
           <div className="section-heading">Purchase order summary</div>
           <div className="po-totals">
-            <div className="po-totals-row"><span>Subtotal</span><span>{money(totals.subtotal)}</span></div>
-            <div className="po-totals-row"><span>Total discount</span><span>{money(totals.discount)}</span></div>
-            <div className="po-totals-row"><span>Taxable amount</span><span>{money(totals.taxable)}</span></div>
-            <div className="po-totals-row"><span>Total VAT</span><span>{money(totals.vat)}</span></div>
-            <div className="po-totals-row po-totals-grand"><span>Grand total</span><span>{form.currency} {money(totals.total)}</span></div>
-            {form.currency !== 'SAR' && (
-              <div className="po-totals-row po-totals-sar">
-                <span>≈ SAR equivalent</span>
-                <span>{form.exchangeRate > 0 ? `SAR ${money(totals.total * form.exchangeRate)}` : '— enter exchange rate —'}</span>
-              </div>
+            {priceLocked ? (
+              <div className="po-totals-row po-totals-grand"><span>Grand total</span><span>Pending Supplier Confirmation</span></div>
+            ) : (
+              <>
+                <div className="po-totals-row"><span>Subtotal</span><span>{money(totals.subtotal)}</span></div>
+                <div className="po-totals-row"><span>Total discount</span><span>{money(totals.discount)}</span></div>
+                <div className="po-totals-row"><span>Taxable amount</span><span>{money(totals.taxable)}</span></div>
+                <div className="po-totals-row"><span>Total VAT</span><span>{money(totals.vat)}</span></div>
+                <div className="po-totals-row po-totals-grand"><span>Grand total</span><span>{form.currency} {money(totals.total)}</span></div>
+                {form.currency !== 'SAR' && (
+                  <div className="po-totals-row po-totals-sar">
+                    <span>≈ SAR equivalent</span>
+                    <span>{form.exchangeRate > 0 ? `SAR ${money(totals.total * form.exchangeRate)}` : '— enter exchange rate —'}</span>
+                  </div>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -1153,6 +1235,11 @@ export default function PurchaseOrderPage() {
           <span className="title-sep">·</span>
           <span className="ar-title">أمر شراء</span>
         </div>
+        {isForeignCurrencyPO(form) && (
+          <div className="reg-badges" style={{ justifyContent: 'center', marginTop: 4 }}>
+            <div className="reg-badge">{stage === 'Confirmed' ? 'Supplier Confirmed' : 'Unpriced — Request for Quotation'}</div>
+          </div>
+        )}
 
         <div className="info-grid">
           <div className="info-box">
@@ -1183,8 +1270,11 @@ export default function PurchaseOrderPage() {
               {form.currency !== 'SAR' && form.exchangeRate > 0 && (
                 <div className="info-row"><span className="label">Exchange Rate</span><span className="value">:  1 {form.currency} = SAR {form.exchangeRate}</span></div>
               )}
-              {form.eta && (
-                <div className="info-row"><span className="label">Expected (ETA)</span><span className="value">:  {form.eta}</span></div>
+              {isForeignCurrencyPO(form) && stage === 'Confirmed' && form.supplierConfirmationRef && (
+                <div className="info-row"><span className="label">Confirm Ref</span><span className="value">:  {form.supplierConfirmationRef}</span></div>
+              )}
+              {isForeignCurrencyPO(form) && stage === 'Confirmed' && form.supplierConfirmationDate && (
+                <div className="info-row"><span className="label">Confirm Date</span><span className="value">:  {form.supplierConfirmationDate}</span></div>
               )}
             </div>
           </div>
@@ -1193,10 +1283,10 @@ export default function PurchaseOrderPage() {
         <div className="items-section">
           <table>
             <colgroup>
-              <col style={{ width: '4%' }} /><col style={{ width: '10%' }} /><col style={{ width: '23%' }} />
-              <col style={{ width: '7%' }} /><col style={{ width: '7%' }} /><col style={{ width: '9%' }} />
-              <col style={{ width: '6%' }} /><col style={{ width: '9%' }} /><col style={{ width: '6%' }} />
-              <col style={{ width: '9%' }} /><col style={{ width: '10%' }} />
+              <col style={{ width: '4%' }} /><col style={{ width: '9%' }} /><col style={{ width: '22%' }} />
+              <col style={{ width: '6%' }} /><col style={{ width: '6%' }} /><col style={{ width: '8%' }} />
+              <col style={{ width: '6%' }} /><col style={{ width: '8%' }} /><col style={{ width: '6%' }} />
+              <col style={{ width: '8%' }} /><col style={{ width: '9%' }} /><col style={{ width: '8%' }} />
             </colgroup>
             <thead>
               <tr>
@@ -1211,6 +1301,7 @@ export default function PurchaseOrderPage() {
                 <th>VAT%</th>
                 <th>VAT Amt</th>
                 <th>Total</th>
+                <th>Line ETA</th>
               </tr>
             </thead>
             <tbody>
@@ -1221,12 +1312,13 @@ export default function PurchaseOrderPage() {
                   <td className="desc">{l.description}</td>
                   <td className="center">{l.unit || '—'}</td>
                   <td className="num">{l.qty}</td>
-                  <td className="num">{money(l.price)}</td>
-                  <td className="num">{l.discPct}</td>
-                  <td className="num">{money(lineTaxable(l))}</td>
-                  <td className="center">{l.itemId ? `${l.vatPct}%` : ''}</td>
-                  <td className="num">{money(lineVatAmt(l))}</td>
-                  <td className="num" style={{ fontWeight: 600 }}>{money(lineTotal(l))}</td>
+                  <td className="num">{priceLocked ? 'TBD' : money(l.price)}</td>
+                  <td className="num">{priceLocked ? '—' : l.discPct}</td>
+                  <td className="num">{priceLocked ? '—' : money(lineTaxable(l))}</td>
+                  <td className="center">{l.itemId && !priceLocked ? `${l.vatPct}%` : ''}</td>
+                  <td className="num">{priceLocked ? '—' : money(lineVatAmt(l))}</td>
+                  <td className="num" style={{ fontWeight: 600 }}>{priceLocked ? '—' : money(lineTotal(l))}</td>
+                  <td className="center">{l.eta || (priceLocked ? 'TBD' : '—')}</td>
                 </tr>
               ))}
             </tbody>
@@ -1245,13 +1337,19 @@ export default function PurchaseOrderPage() {
               <div className="bilingual-title"><span><i className="fa-solid fa-calculator" /> Order Summary</span><span className="ar">ملخص أمر الشراء</span></div>
             </div>
             <div className="box-body">
-              <div className="summary-row"><span>Subtotal:</span><span>{form.currency} {money(totals.subtotal)}</span></div>
-              <div className="summary-row"><span>Discount:</span><span>{form.currency} {money(totals.discount)}</span></div>
-              <div className="summary-row"><span>Taxable Amount:</span><span>{form.currency} {money(totals.taxable)}</span></div>
-              <div className="summary-row"><span>VAT:</span><span>{form.currency} {money(totals.vat)}</span></div>
-              <div className="summary-row total"><span>PO Total:</span><span>{form.currency} {money(totals.total)}</span></div>
-              {form.currency !== 'SAR' && form.exchangeRate > 0 && (
-                <div className="summary-row"><span>≈ SAR Equivalent:</span><span>SAR {money(totals.total * form.exchangeRate)}</span></div>
+              {priceLocked ? (
+                <div className="summary-row total"><span>PO Total:</span><span>Pending Supplier Confirmation</span></div>
+              ) : (
+                <>
+                  <div className="summary-row"><span>Subtotal:</span><span>{form.currency} {money(totals.subtotal)}</span></div>
+                  <div className="summary-row"><span>Discount:</span><span>{form.currency} {money(totals.discount)}</span></div>
+                  <div className="summary-row"><span>Taxable Amount:</span><span>{form.currency} {money(totals.taxable)}</span></div>
+                  <div className="summary-row"><span>VAT:</span><span>{form.currency} {money(totals.vat)}</span></div>
+                  <div className="summary-row total"><span>PO Total:</span><span>{form.currency} {money(totals.total)}</span></div>
+                  {form.currency !== 'SAR' && form.exchangeRate > 0 && (
+                    <div className="summary-row"><span>≈ SAR Equivalent:</span><span>SAR {money(totals.total * form.exchangeRate)}</span></div>
+                  )}
+                </>
               )}
             </div>
           </div>
