@@ -16,6 +16,10 @@ interface Line {
   discPct?: number;
   vatPct: number;
   receivedQty?: number;
+  rejectedQty?: number;
+  batch?: string;
+  expiry?: string;
+  lineEta?: string;
 }
 
 interface DocRow {
@@ -36,6 +40,14 @@ interface DocRow {
   buyer: string | null;
   fx_rate: number;
   discount_total: number;
+  transit_route: string | null;
+  freight_amount: number;
+  supplier_dn_no: string | null;
+  received_by: string | null;
+  gate_ref: string | null;
+  cost_center: string | null;
+  purchase_ledger: string | null;
+  vat_ledger: string | null;
   doc_date: string;
   due_date: string | null;
   warehouse: string;
@@ -85,19 +97,6 @@ function todayStr(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-function computeTotals(lines: Line[]): { subtotal: number; vat_total: number; grand_total: number } {
-  let subtotal = 0;
-  let vat = 0;
-  lines.forEach((l) => {
-    const gross = (Number(l.qty) || 0) * (Number(l.rate) || 0);
-    const discAmt = gross * ((Number(l.discPct) || 0) / 100);
-    const taxable = gross - discAmt;
-    subtotal += taxable;
-    vat += taxable * ((Number(l.vatPct) || 0) / 100);
-  });
-  return { subtotal, vat_total: vat, grand_total: subtotal + vat };
-}
-
 function nextDocNumber(existing: DocRow[], prefix: string): string {
   let max = 1000;
   existing.forEach((d) => {
@@ -129,6 +128,14 @@ function rowToDoc(r: Record<string, unknown>): DocRow {
     buyer: (r.buyer as string) || null,
     fx_rate: Number(r.fx_rate) || 1,
     discount_total: Number(r.discount_total) || 0,
+    transit_route: (r.transit_route as string) || null,
+    freight_amount: Number(r.freight_amount) || 0,
+    supplier_dn_no: (r.supplier_dn_no as string) || null,
+    received_by: (r.received_by as string) || null,
+    gate_ref: (r.gate_ref as string) || null,
+    cost_center: (r.cost_center as string) || null,
+    purchase_ledger: (r.purchase_ledger as string) || null,
+    vat_ledger: (r.vat_ledger as string) || null,
     doc_date: (r.doc_date as string) || todayStr(),
     due_date: (r.due_date as string) || null,
     warehouse: (r.warehouse as string) || 'Main Warehouse',
@@ -156,14 +163,16 @@ function rowToDoc(r: Record<string, unknown>): DocRow {
 
 function StatusBadge({ status }: { status: string }) {
   const cls =
-    status === 'Approved' || status === 'Posted' || status === 'Paid'
+    status === 'Approved' || status === 'Posted' || status === 'Paid' || status === 'Accepted to Stock'
       ? 'pur-badge-approved'
       : status === 'Cancelled'
       ? 'pur-badge-cancelled'
-      : status === 'Arrived'
+      : status === 'Arrived' || status === 'Arrived at Port'
       ? 'pur-badge-arrived'
-      : status === 'In Transit'
+      : status === 'In Transit' || status === 'Customs Clearance'
       ? 'pur-badge-transit'
+      : status === 'QC Hold'
+      ? 'pur-badge-cancelled'
       : 'pur-badge-draft';
   return <span className={`pur-badge ${cls}`}>{status}</span>;
 }
@@ -908,6 +917,8 @@ function POTab({ companyId, docs, suppliers, stockItems, warehouses, creditorGro
 
 /* ───────────────────────── Goods In Transit Tab ───────────────────────── */
 
+type TransitStatus = 'In Transit' | 'Customs Clearance' | 'Arrived at Port';
+
 interface GITFormState {
   id: string;
   docNumber: string;
@@ -922,8 +933,12 @@ interface GITFormState {
   shippedDate: string;
   carrier: string;
   trackingNo: string;
+  route: string;
   expectedArrivalDate: string;
   actualArrivalDate: string;
+  transitStatus: TransitStatus;
+  freightAmount: number;
+  notes: string;
 }
 
 function blankGITForm(docNumber: string): GITFormState {
@@ -941,8 +956,12 @@ function blankGITForm(docNumber: string): GITFormState {
     shippedDate: '',
     carrier: '',
     trackingNo: '',
+    route: '',
     expectedArrivalDate: '',
     actualArrivalDate: '',
+    transitStatus: 'In Transit',
+    freightAmount: 0,
+    notes: '',
   };
 }
 
@@ -978,8 +997,12 @@ function GITTab({ companyId, docs, approvedPOs, reload }: GITTabProps) {
       shippedDate: d.shipped_date || '',
       carrier: d.carrier || '',
       trackingNo: d.tracking_no || '',
+      route: d.transit_route || '',
       expectedArrivalDate: d.expected_arrival_date || '',
       actualArrivalDate: d.actual_arrival_date || '',
+      transitStatus: (d.status as TransitStatus) || 'In Transit',
+      freightAmount: d.freight_amount || 0,
+      notes: d.notes || '',
     });
     setModalOpen(true);
   }
@@ -997,9 +1020,20 @@ function GITTab({ companyId, docs, approvedPOs, reload }: GITTabProps) {
       supplierId: po.supplier_id || '',
       supplierName: po.supplier_name,
       warehouse: po.warehouse,
-      lines: po.lines,
+      lines: po.lines.map((l) => ({ ...l })),
     }));
   }
+
+  function updateLine(idx: number, patch: Partial<Line>) {
+    setForm((f) => ({ ...f, lines: f.lines.map((l, i) => (i === idx ? { ...l, ...patch } : l)) }));
+  }
+
+  function removeLine(idx: number) {
+    setForm((f) => ({ ...f, lines: f.lines.filter((_, i) => i !== idx) }));
+  }
+
+  const goodsValue = form.lines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.rate) || 0), 0);
+  const totalTransitValue = goodsValue + (Number(form.freightAmount) || 0);
 
   async function save() {
     if (!supabase) return;
@@ -1008,12 +1042,11 @@ function GITTab({ companyId, docs, approvedPOs, reload }: GITTabProps) {
       return;
     }
     setSaving(true);
-    const status = form.actualArrivalDate ? 'Arrived' : 'In Transit';
     const payload = {
       company_id: companyId,
       doc_type: 'goods_in_transit' as DocType,
       doc_number: form.docNumber,
-      status,
+      status: form.transitStatus,
       origin_id: form.originId,
       origin_number: form.originNumber,
       supplier_id: form.supplierId || null,
@@ -1026,8 +1059,11 @@ function GITTab({ companyId, docs, approvedPOs, reload }: GITTabProps) {
       shipped_date: form.shippedDate || null,
       carrier: form.carrier || null,
       tracking_no: form.trackingNo || null,
+      transit_route: form.route || null,
       expected_arrival_date: form.expectedArrivalDate || null,
-      actual_arrival_date: form.actualArrivalDate || null,
+      actual_arrival_date: form.transitStatus === 'Arrived at Port' ? form.actualArrivalDate || todayStr() : form.actualArrivalDate || null,
+      freight_amount: form.freightAmount || 0,
+      notes: form.notes || null,
     };
     if (form.id) {
       await supabase.from('purchase_documents').update(payload).eq('id', form.id);
@@ -1063,7 +1099,7 @@ function GITTab({ companyId, docs, approvedPOs, reload }: GITTabProps) {
                 <th>PO Ref</th>
                 <th>Supplier</th>
                 <th>Carrier</th>
-                <th>Expected Arrival</th>
+                <th>ETA Date</th>
                 <th>Status</th>
                 <th>Actions</th>
               </tr>
@@ -1096,82 +1132,160 @@ function GITTab({ companyId, docs, approvedPOs, reload }: GITTabProps) {
 
       {modalOpen && (
         <div className="pur-modal-bg" onClick={(e) => e.target === e.currentTarget && setModalOpen(false)}>
-          <div className="pur-modal-box">
+          <div className="pur-modal-box pur-po-box">
             <div className="pur-modal-head">
-              <span>{form.id ? `Goods In Transit · ${form.docNumber}` : 'New Shipment'}</span>
+              <span>
+                Goods In Transit <span className="pur-ar">بضاعة في الطريق</span>
+                {form.id ? ` · ${form.docNumber}` : ''}
+              </span>
               <button type="button" className="pur-modal-close" onClick={() => setModalOpen(false)}>✕</button>
             </div>
             <div className="pur-modal-body">
-              <div className="pur-grid-3">
-                <div className="pur-f-grp">
-                  <label className="pur-f-lbl">Purchase Order</label>
-                  <select className="pur-u-sel" value={form.originId} disabled={!!form.id} onChange={(e) => pickPO(e.target.value)}>
-                    <option value="">Select Approved PO…</option>
-                    {approvedPOs.map((p) => (
-                      <option key={p.id} value={p.id}>{p.doc_number} · {p.supplier_name}</option>
-                    ))}
-                  </select>
+              <div className="pur-po-grid-2">
+                <div className="pur-sec-box">
+                  <div className="pur-sec-head">
+                    <span>Shipment &amp; Supplier Details</span>
+                    <span className="pur-ar">بيانات الشحنة والمورد</span>
+                  </div>
+                  <div className="pur-sec-body">
+                    <div className="pur-grid-2">
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>Supplier Name *</span><span className="pur-ar">اسم المورد</span></label>
+                        <input className="pur-u-in" value={form.supplierName} disabled />
+                      </div>
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>Source PO Ref</span><span className="pur-ar">مرجع أمر الشراء</span></label>
+                        <select className="pur-u-sel pur-po-number" value={form.originId} disabled={!!form.id} onChange={(e) => pickPO(e.target.value)}>
+                          <option value="">Select Approved PO…</option>
+                          {approvedPOs.map((p) => (
+                            <option key={p.id} value={p.id}>{p.doc_number} · {p.supplier_name}</option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                    <div className="pur-grid-3">
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>Carrier / Vessel / Truck</span><span className="pur-ar">الناقل</span></label>
+                        <input className="pur-u-in" value={form.carrier} onChange={(e) => setForm((f) => ({ ...f, carrier: e.target.value }))} />
+                      </div>
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>B/L or Waybill No.</span><span className="pur-ar">رقم البوليصة</span></label>
+                        <input className="pur-u-in" value={form.trackingNo} onChange={(e) => setForm((f) => ({ ...f, trackingNo: e.target.value }))} />
+                      </div>
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>Destination Godown</span><span className="pur-ar">المستودع</span></label>
+                        <input className="pur-u-in" value={form.warehouse} disabled />
+                      </div>
+                    </div>
+                    <div className="pur-f-grp">
+                      <label className="pur-f-lbl"><span>Port / Transit Route</span><span className="pur-ar">مسار الشحن</span></label>
+                      <input className="pur-u-in" value={form.route} onChange={(e) => setForm((f) => ({ ...f, route: e.target.value }))} />
+                    </div>
+                  </div>
                 </div>
-                <div className="pur-f-grp">
-                  <label className="pur-f-lbl">Supplier</label>
-                  <input className="pur-u-in" value={form.supplierName} disabled />
-                </div>
-                <div className="pur-f-grp">
-                  <label className="pur-f-lbl">Warehouse</label>
-                  <input className="pur-u-in" value={form.warehouse} disabled />
-                </div>
-                <div className="pur-f-grp">
-                  <label className="pur-f-lbl">Order Confirmation Date</label>
-                  <input type="date" className="pur-u-in" value={form.orderConfirmationDate} onChange={(e) => setForm((f) => ({ ...f, orderConfirmationDate: e.target.value }))} />
-                </div>
-                <div className="pur-f-grp">
-                  <label className="pur-f-lbl">Loading Date</label>
-                  <input type="date" className="pur-u-in" value={form.loadingDate} onChange={(e) => setForm((f) => ({ ...f, loadingDate: e.target.value }))} />
-                </div>
-                <div className="pur-f-grp">
-                  <label className="pur-f-lbl">Shipped Date</label>
-                  <input type="date" className="pur-u-in" value={form.shippedDate} onChange={(e) => setForm((f) => ({ ...f, shippedDate: e.target.value }))} />
-                </div>
-                <div className="pur-f-grp">
-                  <label className="pur-f-lbl">Carrier</label>
-                  <input className="pur-u-in" value={form.carrier} onChange={(e) => setForm((f) => ({ ...f, carrier: e.target.value }))} />
-                </div>
-                <div className="pur-f-grp">
-                  <label className="pur-f-lbl">Tracking No</label>
-                  <input className="pur-u-in" value={form.trackingNo} onChange={(e) => setForm((f) => ({ ...f, trackingNo: e.target.value }))} />
-                </div>
-                <div className="pur-f-grp">
-                  <label className="pur-f-lbl">Expected Arrival Date</label>
-                  <input type="date" className="pur-u-in" value={form.expectedArrivalDate} onChange={(e) => setForm((f) => ({ ...f, expectedArrivalDate: e.target.value }))} />
-                </div>
-                <div className="pur-f-grp">
-                  <label className="pur-f-lbl">Actual Arrival Date</label>
-                  <input type="date" className="pur-u-in" value={form.actualArrivalDate} onChange={(e) => setForm((f) => ({ ...f, actualArrivalDate: e.target.value }))} />
+
+                <div className="pur-sec-box">
+                  <div className="pur-sec-head">
+                    <span>GIT Tracking &amp; ETA</span>
+                    <span className="pur-ar">متابعة الشحنة والوصول</span>
+                  </div>
+                  <div className="pur-sec-body">
+                    <div className="pur-grid-3">
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>GIT Number *</span><span className="pur-ar">رقم الشحنة</span></label>
+                        <input className="pur-u-in pur-po-number" value={form.docNumber} disabled />
+                      </div>
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>Dispatch Date</span><span className="pur-ar">تاريخ الشحن</span></label>
+                        <input type="date" className="pur-u-in" value={form.shippedDate} onChange={(e) => setForm((f) => ({ ...f, shippedDate: e.target.value }))} />
+                      </div>
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>ETA Date</span><span className="pur-ar">موعد الوصول</span></label>
+                        <input type="date" className="pur-u-in" value={form.expectedArrivalDate} onChange={(e) => setForm((f) => ({ ...f, expectedArrivalDate: e.target.value }))} />
+                      </div>
+                    </div>
+                    <div className="pur-grid-2">
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>Transit Status</span><span className="pur-ar">الحالة</span></label>
+                        <select className="pur-u-sel" value={form.transitStatus} onChange={(e) => setForm((f) => ({ ...f, transitStatus: e.target.value as TransitStatus }))}>
+                          <option value="In Transit">In Transit</option>
+                          <option value="Customs Clearance">Customs Clearance</option>
+                          <option value="Arrived at Port">Arrived at Port</option>
+                        </select>
+                      </div>
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>Freight / Insurance (SAR)</span><span className="pur-ar">الشحن والتأمين</span></label>
+                        <input type="number" className="pur-u-in" step="0.01" value={form.freightAmount} onChange={(e) => setForm((f) => ({ ...f, freightAmount: Number(e.target.value) || 0 }))} />
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
 
               <div className="pur-sec-box">
-                <div className="pur-sec-head"><span>Items On This Shipment (from PO)</span></div>
-                <div className="pur-sec-body">
-                  <div className="pur-lines-table-wrap">
-                    <table className="pur-lines-table">
-                      <thead>
-                        <tr><th>Item</th><th>Unit</th><th>Ordered Qty</th></tr>
-                      </thead>
-                      <tbody>
-                        {form.lines.map((l, idx) => (
-                          <tr key={idx}>
-                            <td>{l.code} · {l.nameEn}</td>
-                            <td>{l.unit}</td>
-                            <td>{l.qty}</td>
-                          </tr>
-                        ))}
-                        {!form.lines.length && (
-                          <tr><td colSpan={3} style={{ textAlign: 'center', color: 'var(--pur-muted)' }}>Select a Purchase Order above.</td></tr>
-                        )}
-                      </tbody>
-                    </table>
+                <div className="pur-sec-head"><span>Goods in Transit Line Items</span></div>
+                <div className="pur-lines-table-wrap">
+                  <table className="pur-lines-table">
+                    <thead>
+                      <tr>
+                        <th>#</th>
+                        <th>Code</th>
+                        <th>Description</th>
+                        <th>Unit</th>
+                        <th>Shipped Qty</th>
+                        <th>Unit Cost</th>
+                        <th>Transit Value</th>
+                        <th>Line ETA</th>
+                        <th></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {form.lines.map((l, idx) => (
+                        <tr key={idx}>
+                          <td className="pur-text-center">{idx + 1}</td>
+                          <td className="pur-po-code">{l.code}</td>
+                          <td>{l.nameEn}</td>
+                          <td className="pur-text-center">{l.unit}</td>
+                          <td>
+                            <input type="number" className="pur-u-in" min={0} step="0.01" value={l.qty} onChange={(e) => updateLine(idx, { qty: Number(e.target.value) })} />
+                          </td>
+                          <td>
+                            <input type="number" className="pur-u-in" min={0} step="0.01" value={l.rate} onChange={(e) => updateLine(idx, { rate: Number(e.target.value) })} />
+                          </td>
+                          <td className="pur-text-right pur-po-line-total">{fmt((Number(l.qty) || 0) * (Number(l.rate) || 0))}</td>
+                          <td>
+                            <input type="date" className="pur-u-in" value={l.lineEta || ''} onChange={(e) => updateLine(idx, { lineEta: e.target.value })} />
+                          </td>
+                          <td className="pur-text-center">
+                            <button type="button" className="pur-line-del" onClick={() => removeLine(idx)}><i className="fa-solid fa-xmark" /></button>
+                          </td>
+                        </tr>
+                      ))}
+                      {!form.lines.length && (
+                        <tr><td colSpan={9} style={{ textAlign: 'center', color: 'var(--pur-muted)' }}>Select a Purchase Order above.</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="pur-po-bottom-grid">
+                <div className="pur-sec-box">
+                  <div className="pur-sec-head">
+                    <span>Transit Notes</span>
+                    <span className="pur-ar">ملاحظات الشحن</span>
                   </div>
+                  <div className="pur-sec-body">
+                    <div className="pur-f-grp">
+                      <label className="pur-f-lbl"><span>Customs / Clearance Remarks</span></label>
+                      <textarea className="pur-u-ta" rows={3} value={form.notes} onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))} />
+                    </div>
+                  </div>
+                </div>
+                <div className="pur-sum-box">
+                  <div className="pur-sum-row"><span>Goods in Transit Value:</span><span>SAR {fmt(goodsValue)}</span></div>
+                  <div className="pur-sum-row"><span>Freight &amp; Insurance:</span><span>SAR {fmt(form.freightAmount)}</span></div>
+                  <div className="pur-sum-row pur-total"><span>Total Transit Value:</span><span>SAR {fmt(totalTransitValue)}</span></div>
                 </div>
               </div>
             </div>
@@ -1191,20 +1305,46 @@ function GITTab({ companyId, docs, approvedPOs, reload }: GITTabProps) {
 
 /* ───────────────────────── GRN Tab ───────────────────────── */
 
+type InspectionStatus = 'Accepted to Stock' | 'Partial Receipt' | 'QC Hold';
+
 interface GRNFormState {
   id: string;
   docNumber: string;
+  docDate: string;
   originId: string;
   originNumber: string;
   supplierId: string;
   supplierName: string;
+  supplierDnNo: string;
   warehouse: string;
+  receivedBy: string;
+  gateRef: string;
+  costCenter: string;
+  inspectionStatus: InspectionStatus;
+  notes: string;
   lines: Line[];
   status: string;
 }
 
 function blankGRNForm(docNumber: string): GRNFormState {
-  return { id: '', docNumber, originId: '', originNumber: '', supplierId: '', supplierName: '', warehouse: '', lines: [], status: 'Posted' };
+  return {
+    id: '',
+    docNumber,
+    docDate: todayStr(),
+    originId: '',
+    originNumber: '',
+    supplierId: '',
+    supplierName: '',
+    supplierDnNo: '',
+    warehouse: '',
+    receivedBy: '',
+    gateRef: '',
+    costCenter: '',
+    inspectionStatus: 'Accepted to Stock',
+    notes: '',
+    lines: [],
+    status: 'Posted',
+  };
 }
 
 interface GRNTabProps {
@@ -1230,11 +1370,18 @@ function GRNTab({ companyId, docs, approvedPOs, reload }: GRNTabProps) {
     setForm({
       id: d.id,
       docNumber: d.doc_number,
+      docDate: d.doc_date,
       originId: d.origin_id || '',
       originNumber: d.origin_number || '',
       supplierId: d.supplier_id || '',
       supplierName: d.supplier_name,
+      supplierDnNo: d.supplier_dn_no || '',
       warehouse: d.warehouse,
+      receivedBy: d.received_by || '',
+      gateRef: d.gate_ref || '',
+      costCenter: d.cost_center || '',
+      inspectionStatus: (d.status as InspectionStatus) || 'Accepted to Stock',
+      notes: d.notes || '',
       lines: d.lines,
       status: d.status,
     });
@@ -1255,13 +1402,17 @@ function GRNTab({ companyId, docs, approvedPOs, reload }: GRNTabProps) {
       supplierId: po.supplier_id || '',
       supplierName: po.supplier_name,
       warehouse: po.warehouse,
-      lines: po.lines.map((l) => ({ ...l, receivedQty: l.qty })),
+      lines: po.lines.map((l) => ({ ...l, receivedQty: l.qty, rejectedQty: 0, batch: '', expiry: '' })),
     }));
   }
 
-  function updateReceived(idx: number, qty: number) {
-    setForm((f) => ({ ...f, lines: f.lines.map((l, i) => (i === idx ? { ...l, receivedQty: qty } : l)) }));
+  function updateLine(idx: number, patch: Partial<Line>) {
+    setForm((f) => ({ ...f, lines: f.lines.map((l, i) => (i === idx ? { ...l, ...patch } : l)) }));
   }
+
+  const ordTotal = form.lines.reduce((s, l) => s + (Number(l.qty) || 0), 0);
+  const recTotal = form.lines.reduce((s, l) => s + (Number(l.receivedQty) || 0), 0);
+  const rejTotal = form.lines.reduce((s, l) => s + (Number(l.rejectedQty) || 0), 0);
 
   async function postGRN() {
     if (!supabase) return;
@@ -1279,13 +1430,18 @@ function GRNTab({ companyId, docs, approvedPOs, reload }: GRNTabProps) {
       company_id: companyId,
       doc_type: 'grn' as DocType,
       doc_number: form.docNumber,
-      status: 'Posted',
+      status: form.inspectionStatus,
       origin_id: form.originId,
       origin_number: form.originNumber,
       supplier_id: form.supplierId || null,
       supplier_name: form.supplierName,
-      doc_date: todayStr(),
+      supplier_dn_no: form.supplierDnNo || null,
+      doc_date: form.docDate || todayStr(),
       warehouse: form.warehouse,
+      received_by: form.receivedBy || null,
+      gate_ref: form.gateRef || null,
+      cost_center: form.costCenter || null,
+      notes: form.notes || null,
       lines: form.lines,
       stock_posted: true,
     };
@@ -1293,8 +1449,11 @@ function GRNTab({ companyId, docs, approvedPOs, reload }: GRNTabProps) {
     if (!error && inserted) {
       // Apply the stock increase: bump the matching godown row's quantity for
       // each received line, or create one if this item has never stocked in
-      // this godown before.
+      // this godown before. Batch/expiry, when given, are carried onto the
+      // godown row so lot tracking survives the receipt.
       for (const line of received) {
+        const batch = line.batch || null;
+        const expiry = line.expiry || null;
         const { data: existingGodowns } = await supabase
           .from('stock_item_godowns')
           .select('id, qty')
@@ -1309,8 +1468,8 @@ function GRNTab({ companyId, docs, approvedPOs, reload }: GRNTabProps) {
           await supabase.from('stock_item_godowns').insert({
             stock_item_id: line.itemId,
             name: form.warehouse,
-            batch: null,
-            expiry: null,
+            batch,
+            expiry,
             qty,
             rate: line.rate,
           });
@@ -1368,61 +1527,162 @@ function GRNTab({ companyId, docs, approvedPOs, reload }: GRNTabProps) {
 
       {modalOpen && (
         <div className="pur-modal-bg" onClick={(e) => e.target === e.currentTarget && setModalOpen(false)}>
-          <div className="pur-modal-box">
+          <div className="pur-modal-box pur-po-box">
             <div className="pur-modal-head">
-              <span>{viewOnly ? `GRN · ${form.docNumber}` : 'New Goods Receipt Note'}</span>
+              <span>
+                Goods Receipt Note <span className="pur-ar">إذن استلام</span>
+                {viewOnly ? ` · ${form.docNumber}` : ''}
+              </span>
               <button type="button" className="pur-modal-close" onClick={() => setModalOpen(false)}>✕</button>
             </div>
             <div className="pur-modal-body">
-              <div className="pur-grid-3">
-                <div className="pur-f-grp">
-                  <label className="pur-f-lbl">Purchase Order</label>
-                  <select className="pur-u-sel" value={form.originId} disabled={viewOnly} onChange={(e) => pickPO(e.target.value)}>
-                    <option value="">Select Approved PO…</option>
-                    {approvedPOs.map((p) => (
-                      <option key={p.id} value={p.id}>{p.doc_number} · {p.supplier_name}</option>
-                    ))}
-                  </select>
+              <div className="pur-po-grid-2">
+                <div className="pur-sec-box">
+                  <div className="pur-sec-head">
+                    <span>Supplier &amp; Receiving Details</span>
+                    <span className="pur-ar">بيانات المورد والاستلام</span>
+                  </div>
+                  <div className="pur-sec-body">
+                    <div className="pur-grid-2">
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>Supplier Name *</span><span className="pur-ar">اسم المورد</span></label>
+                        <input className="pur-u-in" value={form.supplierName} disabled />
+                      </div>
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>PO Ref</span><span className="pur-ar">مرجع الأمر</span></label>
+                        <select className="pur-u-sel pur-po-number" value={form.originId} disabled={viewOnly} onChange={(e) => pickPO(e.target.value)}>
+                          <option value="">Select Approved PO…</option>
+                          {approvedPOs.map((p) => (
+                            <option key={p.id} value={p.id}>{p.doc_number} · {p.supplier_name}</option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                    <div className="pur-grid-3">
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>Supplier D/N No.</span><span className="pur-ar">إشعار التسليم</span></label>
+                        <input className="pur-u-in" value={form.supplierDnNo} disabled={viewOnly} onChange={(e) => setForm((f) => ({ ...f, supplierDnNo: e.target.value }))} />
+                      </div>
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>Receiving Godown *</span><span className="pur-ar">المستودع</span></label>
+                        <input className="pur-u-in" value={form.warehouse} disabled />
+                      </div>
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>Received By</span><span className="pur-ar">المستلم</span></label>
+                        <input className="pur-u-in" value={form.receivedBy} disabled={viewOnly} onChange={(e) => setForm((f) => ({ ...f, receivedBy: e.target.value }))} />
+                      </div>
+                    </div>
+                    <div className="pur-f-grp">
+                      <label className="pur-f-lbl"><span>Vehicle / Gate Ref</span><span className="pur-ar">مرجع البوابة</span></label>
+                      <input className="pur-u-in" value={form.gateRef} disabled={viewOnly} onChange={(e) => setForm((f) => ({ ...f, gateRef: e.target.value }))} />
+                    </div>
+                  </div>
                 </div>
-                <div className="pur-f-grp">
-                  <label className="pur-f-lbl">Supplier</label>
-                  <input className="pur-u-in" value={form.supplierName} disabled />
-                </div>
-                <div className="pur-f-grp">
-                  <label className="pur-f-lbl">Warehouse</label>
-                  <input className="pur-u-in" value={form.warehouse} disabled />
+
+                <div className="pur-sec-box">
+                  <div className="pur-sec-head">
+                    <span>GRN Header</span>
+                    <span className="pur-ar">بيانات إذن الاستلام</span>
+                  </div>
+                  <div className="pur-sec-body">
+                    <div className="pur-grid-3">
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>GRN Number *</span><span className="pur-ar">رقم الإذن</span></label>
+                        <input className="pur-u-in pur-po-number" value={form.docNumber} disabled />
+                      </div>
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>GRN Date *</span><span className="pur-ar">تاريخ الاستلام</span></label>
+                        <input type="date" className="pur-u-in" value={form.docDate} disabled={viewOnly} onChange={(e) => setForm((f) => ({ ...f, docDate: e.target.value }))} />
+                      </div>
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>Inspection Status</span><span className="pur-ar">حالة الفحص</span></label>
+                        <select className="pur-u-sel" value={form.inspectionStatus} disabled={viewOnly} onChange={(e) => setForm((f) => ({ ...f, inspectionStatus: e.target.value as InspectionStatus }))}>
+                          <option value="Accepted to Stock">Accepted to Stock</option>
+                          <option value="Partial Receipt">Partial Receipt</option>
+                          <option value="QC Hold">QC Hold</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div className="pur-f-grp">
+                      <label className="pur-f-lbl"><span>Cost Center</span><span className="pur-ar">مركز التكلفة</span></label>
+                      <input className="pur-u-in" value={form.costCenter} disabled={viewOnly} onChange={(e) => setForm((f) => ({ ...f, costCenter: e.target.value }))} />
+                    </div>
+                  </div>
                 </div>
               </div>
 
               <div className="pur-sec-box">
-                <div className="pur-sec-head"><span>Ordered vs Received</span></div>
-                <div className="pur-sec-body">
-                  <div className="pur-lines-table-wrap">
-                    <table className="pur-lines-table">
-                      <thead>
-                        <tr><th>Item</th><th>Unit</th><th>Ordered Qty</th><th>Received Qty</th></tr>
-                      </thead>
-                      <tbody>
-                        {form.lines.map((l, idx) => (
-                          <tr key={idx}>
-                            <td>{l.code} · {l.nameEn}</td>
-                            <td>{l.unit}</td>
-                            <td>{l.qty}</td>
-                            <td>
-                              {viewOnly ? (
-                                l.receivedQty
-                              ) : (
-                                <input type="number" className="pur-u-in" min={0} step="0.01" value={l.receivedQty ?? l.qty} onChange={(e) => updateReceived(idx, Number(e.target.value))} />
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                        {!form.lines.length && (
-                          <tr><td colSpan={4} style={{ textAlign: 'center', color: 'var(--pur-muted)' }}>Select a Purchase Order above.</td></tr>
-                        )}
-                      </tbody>
-                    </table>
+                <div className="pur-sec-head"><span>GRN Received Line Items</span></div>
+                <div className="pur-lines-table-wrap">
+                  <table className="pur-lines-table">
+                    <thead>
+                      <tr>
+                        <th>#</th>
+                        <th>Code</th>
+                        <th>Description</th>
+                        <th>Unit</th>
+                        <th>Ordered Qty</th>
+                        <th>Received Qty</th>
+                        <th>Rejected Qty</th>
+                        <th>Batch</th>
+                        <th>Expiry</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {form.lines.map((l, idx) => (
+                        <tr key={idx}>
+                          <td className="pur-text-center">{idx + 1}</td>
+                          <td className="pur-po-code">{l.code}</td>
+                          <td>{l.nameEn}</td>
+                          <td className="pur-text-center">{l.unit}</td>
+                          <td className="pur-text-right">{l.qty}</td>
+                          <td>
+                            {viewOnly ? l.receivedQty : (
+                              <input type="number" className="pur-u-in" min={0} step="0.01" value={l.receivedQty ?? l.qty} onChange={(e) => updateLine(idx, { receivedQty: Number(e.target.value) })} />
+                            )}
+                          </td>
+                          <td>
+                            {viewOnly ? (l.rejectedQty || 0) : (
+                              <input type="number" className="pur-u-in" min={0} step="0.01" value={l.rejectedQty ?? 0} onChange={(e) => updateLine(idx, { rejectedQty: Number(e.target.value) })} />
+                            )}
+                          </td>
+                          <td>
+                            {viewOnly ? (l.batch || '—') : (
+                              <input className="pur-u-in" value={l.batch || ''} onChange={(e) => updateLine(idx, { batch: e.target.value })} />
+                            )}
+                          </td>
+                          <td>
+                            {viewOnly ? (l.expiry || '—') : (
+                              <input type="date" className="pur-u-in" value={l.expiry || ''} onChange={(e) => updateLine(idx, { expiry: e.target.value })} />
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                      {!form.lines.length && (
+                        <tr><td colSpan={9} style={{ textAlign: 'center', color: 'var(--pur-muted)' }}>Select a Purchase Order above.</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="pur-po-bottom-grid">
+                <div className="pur-sec-box">
+                  <div className="pur-sec-head">
+                    <span>Receiving Notes</span>
+                    <span className="pur-ar">ملاحظات الاستلام</span>
                   </div>
+                  <div className="pur-sec-body">
+                    <div className="pur-f-grp">
+                      <label className="pur-f-lbl"><span>Warehouse Remarks</span></label>
+                      <textarea className="pur-u-ta" rows={3} value={form.notes} disabled={viewOnly} onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))} />
+                    </div>
+                  </div>
+                </div>
+                <div className="pur-sum-box">
+                  <div className="pur-sum-row"><span>Total Ordered Qty:</span><span>{fmt(ordTotal)}</span></div>
+                  <div className="pur-sum-row"><span>Total Received Qty:</span><span>{fmt(recTotal)}</span></div>
+                  <div className="pur-sum-row pur-total"><span>Total Rejected Qty:</span><span>{fmt(rejTotal)}</span></div>
                 </div>
               </div>
             </div>
@@ -1447,6 +1707,7 @@ function GRNTab({ companyId, docs, approvedPOs, reload }: GRNTabProps) {
 interface PINVFormState {
   id: string;
   docNumber: string;
+  docDate: string;
   status: string;
   originId: string;
   originNumber: string;
@@ -1454,18 +1715,22 @@ interface PINVFormState {
   supplierName: string;
   supplierVat: string;
   supplierCr: string;
+  supplierAddress: string;
   lines: Line[];
   supplierInvoiceNo: string;
   supplierInvoiceDate: string;
   dueDate: string;
   paymentTerms: string;
+  purchaseLedger: string;
+  vatLedger: string;
   notes: string;
 }
 
 function blankPINVForm(docNumber: string): PINVFormState {
   return {
-    id: '', docNumber, status: 'Draft', originId: '', originNumber: '', supplierId: '', supplierName: '', supplierVat: '', supplierCr: '',
-    lines: [], supplierInvoiceNo: '', supplierInvoiceDate: todayStr(), dueDate: '', paymentTerms: '', notes: '',
+    id: '', docNumber, docDate: todayStr(), status: 'Draft', originId: '', originNumber: '', supplierId: '', supplierName: '', supplierVat: '', supplierCr: '', supplierAddress: '',
+    lines: [], supplierInvoiceNo: '', supplierInvoiceDate: todayStr(), dueDate: '', paymentTerms: '',
+    purchaseLedger: '4001 · Local Purchases · KSA 15% VAT', vatLedger: '2222 · VAT Input 15% (ZATCA Purchase Tax)', notes: '',
   };
 }
 
@@ -1490,6 +1755,7 @@ function PINVTab({ companyId, docs, approvedPOs, reload }: PINVTabProps) {
     setForm({
       id: d.id,
       docNumber: d.doc_number,
+      docDate: d.doc_date,
       status: d.status,
       originId: d.origin_id || '',
       originNumber: d.origin_number || '',
@@ -1497,11 +1763,14 @@ function PINVTab({ companyId, docs, approvedPOs, reload }: PINVTabProps) {
       supplierName: d.supplier_name,
       supplierVat: d.supplier_vat || '',
       supplierCr: d.supplier_cr || '',
+      supplierAddress: d.supplier_address || '',
       lines: d.lines,
       supplierInvoiceNo: d.supplier_invoice_no || '',
       supplierInvoiceDate: d.supplier_invoice_date || todayStr(),
       dueDate: d.due_date || '',
       paymentTerms: d.payment_terms || '',
+      purchaseLedger: d.purchase_ledger || '',
+      vatLedger: d.vat_ledger || '',
       notes: d.notes || '',
     });
     setModalOpen(true);
@@ -1510,7 +1779,7 @@ function PINVTab({ companyId, docs, approvedPOs, reload }: PINVTabProps) {
   function pickPO(poId: string) {
     const po = approvedPOs.find((p) => p.id === poId);
     if (!po) {
-      setForm((f) => ({ ...f, originId: '', originNumber: '', supplierId: '', supplierName: '', supplierVat: '', supplierCr: '', lines: [], paymentTerms: '' }));
+      setForm((f) => ({ ...f, originId: '', originNumber: '', supplierId: '', supplierName: '', supplierVat: '', supplierCr: '', supplierAddress: '', lines: [], paymentTerms: '' }));
       return;
     }
     setForm((f) => ({
@@ -1521,13 +1790,18 @@ function PINVTab({ companyId, docs, approvedPOs, reload }: PINVTabProps) {
       supplierName: po.supplier_name,
       supplierVat: po.supplier_vat || '',
       supplierCr: po.supplier_cr || '',
-      lines: po.lines,
+      supplierAddress: po.supplier_address || '',
+      lines: po.lines.map((l) => ({ ...l })),
       paymentTerms: po.payment_terms || '',
     }));
   }
 
+  function updateLine(idx: number, patch: Partial<Line>) {
+    setForm((f) => ({ ...f, lines: f.lines.map((l, i) => (i === idx ? { ...l, ...patch } : l)) }));
+  }
+
   const editable = form.status === 'Draft';
-  const totals = computeTotals(form.lines);
+  const totals = poTotals(form.lines, 'Local SAR', 1);
 
   async function save(nextStatus?: string) {
     if (!supabase) return;
@@ -1536,7 +1810,7 @@ function PINVTab({ companyId, docs, approvedPOs, reload }: PINVTabProps) {
       return;
     }
     setSaving(true);
-    const t = computeTotals(form.lines);
+    const t = poTotals(form.lines, 'Local SAR', 1);
     const payload = {
       company_id: companyId,
       doc_type: 'purchase_invoice' as DocType,
@@ -1548,16 +1822,20 @@ function PINVTab({ companyId, docs, approvedPOs, reload }: PINVTabProps) {
       supplier_name: form.supplierName,
       supplier_vat: form.supplierVat || null,
       supplier_cr: form.supplierCr || null,
-      doc_date: todayStr(),
+      supplier_address: form.supplierAddress || null,
+      doc_date: form.docDate || todayStr(),
       due_date: form.dueDate || null,
       payment_terms: form.paymentTerms || null,
+      purchase_ledger: form.purchaseLedger || null,
+      vat_ledger: form.vatLedger || null,
       supplier_invoice_no: form.supplierInvoiceNo || null,
       supplier_invoice_date: form.supplierInvoiceDate || null,
       notes: form.notes || null,
       lines: form.lines,
       subtotal: t.subtotal,
-      vat_total: t.vat_total,
-      grand_total: t.grand_total,
+      discount_total: t.discount,
+      vat_total: t.vat,
+      grand_total: t.grand,
     };
     if (form.id) {
       await supabase.from('purchase_documents').update(payload).eq('id', form.id);
@@ -1630,84 +1908,169 @@ function PINVTab({ companyId, docs, approvedPOs, reload }: PINVTabProps) {
 
       {modalOpen && (
         <div className="pur-modal-bg" onClick={(e) => e.target === e.currentTarget && setModalOpen(false)}>
-          <div className="pur-modal-box">
+          <div className="pur-modal-box pur-po-box">
             <div className="pur-modal-head">
-              <span>{form.id ? `Purchase Invoice · ${form.docNumber}` : 'New Purchase Invoice'}</span>
+              <span>
+                Purchase Invoice <span className="pur-ar">فاتورة مشتريات</span>
+                {form.id ? ` · ${form.docNumber}` : ''}
+              </span>
               <button type="button" className="pur-modal-close" onClick={() => setModalOpen(false)}>✕</button>
             </div>
             <div className="pur-modal-body">
-              <div className="pur-grid-4">
-                <div className="pur-f-grp">
-                  <label className="pur-f-lbl">Purchase Order</label>
-                  <select className="pur-u-sel" value={form.originId} disabled={!!form.id} onChange={(e) => pickPO(e.target.value)}>
-                    <option value="">Select Approved PO…</option>
-                    {approvedPOs.map((p) => (
-                      <option key={p.id} value={p.id}>{p.doc_number} · {p.supplier_name}</option>
-                    ))}
-                  </select>
+              <div className="pur-po-grid-2">
+                <div className="pur-sec-box">
+                  <div className="pur-sec-head">
+                    <span>Supplier Details (Sundry Creditors)</span>
+                    <span className="pur-ar">بيانات المورد</span>
+                  </div>
+                  <div className="pur-sec-body">
+                    <div className="pur-grid-2">
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>Supplier Name *</span><span className="pur-ar">اسم المورد</span></label>
+                        <select className="pur-u-sel" value={form.originId} disabled={!!form.id} onChange={(e) => pickPO(e.target.value)}>
+                          <option value="">Select Approved PO…</option>
+                          {approvedPOs.map((p) => (
+                            <option key={p.id} value={p.id}>{p.doc_number} · {p.supplier_name}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>Supplier Invoice No. *</span><span className="pur-ar">رقم فاتورة المورد</span></label>
+                        <input className="pur-u-in pur-po-number" value={form.supplierInvoiceNo} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, supplierInvoiceNo: e.target.value }))} />
+                      </div>
+                    </div>
+                    <div className="pur-grid-3">
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>VAT No. (15-Digit)</span><span className="pur-ar">الرقم الضريبي</span></label>
+                        <input className="pur-u-in" maxLength={15} value={form.supplierVat} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, supplierVat: e.target.value }))} />
+                      </div>
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>PO Ref</span><span className="pur-ar">مرجع الأمر</span></label>
+                        <input className="pur-u-in" value={form.originNumber} disabled />
+                      </div>
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>Payment Terms</span><span className="pur-ar">شروط الدفع</span></label>
+                        <input className="pur-u-in" value={form.paymentTerms} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, paymentTerms: e.target.value }))} />
+                      </div>
+                    </div>
+                    <div className="pur-f-grp">
+                      <label className="pur-f-lbl"><span>Supplier Address</span><span className="pur-ar">العنوان</span></label>
+                      <input className="pur-u-in" value={form.supplierAddress} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, supplierAddress: e.target.value }))} />
+                    </div>
+                  </div>
                 </div>
-                <div className="pur-f-grp">
-                  <label className="pur-f-lbl">Supplier</label>
-                  <input className="pur-u-in" value={form.supplierName} disabled />
-                </div>
-                <div className="pur-f-grp">
-                  <label className="pur-f-lbl">Supplier Invoice No</label>
-                  <input className="pur-u-in" value={form.supplierInvoiceNo} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, supplierInvoiceNo: e.target.value }))} />
-                </div>
-                <div className="pur-f-grp">
-                  <label className="pur-f-lbl">Supplier Invoice Date</label>
-                  <input type="date" className="pur-u-in" value={form.supplierInvoiceDate} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, supplierInvoiceDate: e.target.value }))} />
-                </div>
-                <div className="pur-f-grp">
-                  <label className="pur-f-lbl">Due Date</label>
-                  <input type="date" className="pur-u-in" value={form.dueDate} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, dueDate: e.target.value }))} />
-                </div>
-                <div className="pur-f-grp">
-                  <label className="pur-f-lbl">Payment Terms</label>
-                  <input className="pur-u-in" value={form.paymentTerms} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, paymentTerms: e.target.value }))} />
-                </div>
-                <div className="pur-f-grp">
-                  <label className="pur-f-lbl">Status</label>
-                  <input className="pur-u-in" value={form.status} disabled />
+
+                <div className="pur-sec-box">
+                  <div className="pur-sec-head">
+                    <span>Purchase Invoice Header</span>
+                    <span className="pur-ar">بيانات الفاتورة</span>
+                  </div>
+                  <div className="pur-sec-body">
+                    <div className="pur-grid-3">
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>Invoice No. *</span><span className="pur-ar">رقم الفاتورة</span></label>
+                        <input className="pur-u-in pur-po-number" value={form.docNumber} disabled />
+                      </div>
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>Invoice Date *</span><span className="pur-ar">تاريخ الفاتورة</span></label>
+                        <input type="date" className="pur-u-in" value={form.docDate} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, docDate: e.target.value }))} />
+                      </div>
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>Due Date</span><span className="pur-ar">تاريخ الاستحقاق</span></label>
+                        <input type="date" className="pur-u-in" value={form.dueDate} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, dueDate: e.target.value }))} />
+                      </div>
+                    </div>
+                    <div className="pur-grid-2">
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>Purchase Ledger</span><span className="pur-ar">حساب المشتريات</span></label>
+                        <input className="pur-u-in" value={form.purchaseLedger} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, purchaseLedger: e.target.value }))} />
+                      </div>
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>Input VAT Ledger</span><span className="pur-ar">حساب الضريبة</span></label>
+                        <input className="pur-u-in" value={form.vatLedger} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, vatLedger: e.target.value }))} />
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
 
               <div className="pur-sec-box">
-                <div className="pur-sec-head"><span>Line Items (from PO)</span></div>
-                <div className="pur-sec-body">
-                  <div className="pur-lines-table-wrap">
-                    <table className="pur-lines-table">
-                      <thead>
-                        <tr><th>Item</th><th>Unit</th><th>Qty</th><th>Rate</th><th>VAT %</th><th>Amount</th></tr>
-                      </thead>
-                      <tbody>
-                        {form.lines.map((l, idx) => (
+                <div className="pur-sec-head"><span>Purchase Invoice Line Items</span></div>
+                <div className="pur-lines-table-wrap">
+                  <table className="pur-lines-table">
+                    <thead>
+                      <tr>
+                        <th>#</th>
+                        <th>Code</th>
+                        <th>Description</th>
+                        <th>Unit</th>
+                        <th>Qty</th>
+                        <th>Price</th>
+                        <th>Disc%</th>
+                        <th>Taxable</th>
+                        <th>VAT%</th>
+                        <th>VAT Amt</th>
+                        <th>Total</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {form.lines.map((l, idx) => {
+                        const gross = (Number(l.qty) || 0) * (Number(l.rate) || 0);
+                        const discAmt = gross * ((Number(l.discPct) || 0) / 100);
+                        const lineTaxable = gross - discAmt;
+                        const vatAmt = lineTaxable * ((Number(l.vatPct) || 0) / 100);
+                        return (
                           <tr key={idx}>
-                            <td>{l.code} · {l.nameEn}</td>
-                            <td>{l.unit}</td>
-                            <td>{l.qty}</td>
-                            <td>{fmt(l.rate)}</td>
-                            <td>{l.vatPct}</td>
-                            <td>{fmt(l.qty * l.rate)}</td>
+                            <td className="pur-text-center">{idx + 1}</td>
+                            <td className="pur-po-code">{l.code}</td>
+                            <td>{l.nameEn}</td>
+                            <td className="pur-text-center">{l.unit}</td>
+                            <td>
+                              <input type="number" className="pur-u-in" min={0} step="0.01" value={l.qty} disabled={!editable} onChange={(e) => updateLine(idx, { qty: Number(e.target.value) })} />
+                            </td>
+                            <td>
+                              <input type="number" className="pur-u-in" min={0} step="0.01" value={l.rate} disabled={!editable} onChange={(e) => updateLine(idx, { rate: Number(e.target.value) })} />
+                            </td>
+                            <td>
+                              <input type="number" className="pur-u-in" min={0} step="0.5" value={l.discPct ?? 0} disabled={!editable} onChange={(e) => updateLine(idx, { discPct: Number(e.target.value) })} />
+                            </td>
+                            <td className="pur-text-right">{fmt(lineTaxable)}</td>
+                            <td>
+                              <input type="number" className="pur-u-in" min={0} step="1" value={l.vatPct} disabled={!editable} onChange={(e) => updateLine(idx, { vatPct: Number(e.target.value) })} />
+                            </td>
+                            <td className="pur-text-right">{fmt(vatAmt)}</td>
+                            <td className="pur-text-right pur-po-line-total">{fmt(lineTaxable + vatAmt)}</td>
                           </tr>
-                        ))}
-                        {!form.lines.length && (
-                          <tr><td colSpan={6} style={{ textAlign: 'center', color: 'var(--pur-muted)' }}>Select a Purchase Order above.</td></tr>
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                  <div className="pur-totals-row">
-                    <span>Subtotal: <b>{fmt(totals.subtotal)}</b></span>
-                    <span>VAT: <b>{fmt(totals.vat_total)}</b></span>
-                    <span>Grand Total: <b>{fmt(totals.grand_total)}</b></span>
-                  </div>
+                        );
+                      })}
+                      {!form.lines.length && (
+                        <tr><td colSpan={11} style={{ textAlign: 'center', color: 'var(--pur-muted)' }}>Select a Purchase Order above.</td></tr>
+                      )}
+                    </tbody>
+                  </table>
                 </div>
               </div>
 
-              <div className="pur-f-grp">
-                <label className="pur-f-lbl">Notes</label>
-                <textarea className="pur-u-ta" rows={2} value={form.notes} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))} />
+              <div className="pur-po-bottom-grid">
+                <div className="pur-sec-box">
+                  <div className="pur-sec-head">
+                    <span>Invoice Notes</span>
+                    <span className="pur-ar">ملاحظات الفاتورة</span>
+                  </div>
+                  <div className="pur-sec-body">
+                    <div className="pur-f-grp">
+                      <label className="pur-f-lbl"><span>Accounting / ZATCA Notes</span></label>
+                      <textarea className="pur-u-ta" rows={3} value={form.notes} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))} />
+                    </div>
+                  </div>
+                </div>
+                <div className="pur-sum-box">
+                  <div className="pur-sum-row"><span>Subtotal:</span><span>SAR {fmt(totals.subtotal)}</span></div>
+                  <div className="pur-sum-row"><span>Discount:</span><span>SAR {fmt(totals.discount)}</span></div>
+                  <div className="pur-sum-row"><span>Taxable Amount:</span><span>SAR {fmt(totals.taxable)}</span></div>
+                  <div className="pur-sum-row"><span>VAT:</span><span>SAR {fmt(totals.vat)}</span></div>
+                  <div className="pur-sum-row pur-total"><span>Invoice Total:</span><span>SAR {fmt(totals.grand)}</span></div>
+                </div>
               </div>
             </div>
             <div className="pur-modal-foot">
