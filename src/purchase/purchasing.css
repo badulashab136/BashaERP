@@ -140,9 +140,15 @@
 
 .pur-filter-row { padding: 7px 10px; border-bottom: 1px solid var(--pur-border); display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 10px; background: #ffffff; }
 
-.pur-page table.pur-l-table { width: 100%; border-collapse: collapse; }
+.pur-page table.pur-l-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .pur-page table.pur-l-table th { background: #f8fafc; color: var(--pur-muted); font-size: 9.5px; font-weight: 700; padding: 5px 8px; border-bottom: 1px solid var(--pur-border); text-align: left; white-space: nowrap; }
-.pur-page table.pur-l-table td { padding: 5px 8px; border-bottom: 1px solid #f1f5f9; font-size: 10.5px; vertical-align: middle; }
+.pur-page table.pur-l-table td { padding: 5px 8px; border-bottom: 1px solid #f1f5f9; font-size: 10.5px; vertical-align: middle; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Supplier is the column people actually scan for, across every Purchasing
+   directory (PO / Goods in Transit / GRN / Purchase Invoice) — give it a
+   consistently larger share than the narrower No./Date/Status/Actions
+   columns, which size themselves around it. */
+.pur-page table.pur-l-table th.pur-col-supplier,
+.pur-page table.pur-l-table td.pur-col-supplier { width: 24%; white-space: normal; word-break: break-word; }
 .pur-row { cursor: pointer; }
 .pur-row:hover, .pur-row.pur-selected { background: var(--pur-primary-light); }
 .pur-row-actions { display: flex; gap: 6px; justify-content: center; }

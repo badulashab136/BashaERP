@@ -578,7 +578,7 @@ function POTab({ companyId, docs, suppliers, stockItems, warehouses, creditorGro
             <thead>
               <tr>
                 <th>PO No</th>
-                <th>Supplier</th>
+                <th className="pur-col-supplier">Supplier</th>
                 <th>Date</th>
                 <th>Warehouse</th>
                 <th>Items</th>
@@ -591,7 +591,7 @@ function POTab({ companyId, docs, suppliers, stockItems, warehouses, creditorGro
               {filtered.map((d) => (
                 <tr key={d.id} className="pur-row" onClick={() => openExisting(d)}>
                   <td>{d.doc_number}</td>
-                  <td>{d.supplier_name}</td>
+                  <td className="pur-col-supplier">{d.supplier_name}</td>
                   <td>{d.doc_date}</td>
                   <td>{d.warehouse}</td>
                   <td>{d.lines.length}</td>
@@ -1139,7 +1139,7 @@ function GITTab({ companyId, docs, approvedPOs, reload }: GITTabProps) {
               <tr>
                 <th>GIT No</th>
                 <th>PO Ref</th>
-                <th>Supplier</th>
+                <th className="pur-col-supplier">Supplier</th>
                 <th>Carrier</th>
                 <th>ETA Date</th>
                 <th>Status</th>
@@ -1151,7 +1151,7 @@ function GITTab({ companyId, docs, approvedPOs, reload }: GITTabProps) {
                 <tr key={d.id} className="pur-row" onClick={() => openExisting(d)}>
                   <td>{d.doc_number}</td>
                   <td>{d.origin_number}</td>
-                  <td>{d.supplier_name}</td>
+                  <td className="pur-col-supplier">{d.supplier_name}</td>
                   <td>{d.carrier || '—'}</td>
                   <td>{d.expected_arrival_date || '—'}</td>
                   <td><StatusBadge status={d.status} /></td>
@@ -1538,7 +1538,7 @@ function GRNTab({ companyId, docs, approvedPOs, reload }: GRNTabProps) {
               <tr>
                 <th>GRN No</th>
                 <th>PO Ref</th>
-                <th>Supplier</th>
+                <th className="pur-col-supplier">Supplier</th>
                 <th>Date</th>
                 <th>Warehouse</th>
                 <th className="pur-text-right">Received Qty</th>
@@ -1550,7 +1550,7 @@ function GRNTab({ companyId, docs, approvedPOs, reload }: GRNTabProps) {
                 <tr key={d.id} className="pur-row" onClick={() => openExisting(d)}>
                   <td>{d.doc_number}</td>
                   <td>{d.origin_number}</td>
-                  <td>{d.supplier_name}</td>
+                  <td className="pur-col-supplier">{d.supplier_name}</td>
                   <td>{d.doc_date}</td>
                   <td>{d.warehouse}</td>
                   <td className="pur-text-right">{d.lines.reduce((s, l) => s + (Number(l.receivedQty) || 0), 0)}</td>
@@ -1911,7 +1911,7 @@ function PINVTab({ companyId, docs, approvedPOs, reload }: PINVTabProps) {
               <tr>
                 <th>Invoice No</th>
                 <th>PO Ref</th>
-                <th>Supplier</th>
+                <th className="pur-col-supplier">Supplier</th>
                 <th>Invoice Date</th>
                 <th>Due Date</th>
                 <th className="pur-text-right">Grand Total</th>
@@ -1924,7 +1924,7 @@ function PINVTab({ companyId, docs, approvedPOs, reload }: PINVTabProps) {
                 <tr key={d.id} className="pur-row" onClick={() => openExisting(d)}>
                   <td>{d.doc_number}</td>
                   <td>{d.origin_number}</td>
-                  <td>{d.supplier_name}</td>
+                  <td className="pur-col-supplier">{d.supplier_name}</td>
                   <td>{d.supplier_invoice_date || d.doc_date}</td>
                   <td>{d.due_date || '—'}</td>
                   <td className="pur-text-right">{fmt(d.grand_total)}</td>
