@@ -55,6 +55,7 @@
 .bm-embedded .bm-shell {
     width: 100%;
     min-height: 100%;
+    align-self: stretch;
     border-left: none;
     border-right: none;
     border-top: none;

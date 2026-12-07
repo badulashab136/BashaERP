@@ -1526,6 +1526,11 @@ export function BusinessMastersPage({ companyId }: BusinessMastersPageProps) {
           {tab === 'stock' && <StockMasterTab companyId={companyId} />}
           {tab === 'costcenter' && <CostCenterTab />}
         </div>
+
+        <div className="bm-foot-bar">
+          <span>Ready · TallyPrime Business Masters</span>
+          <span>Synced with Supabase</span>
+        </div>
       </div>
     </div>
   );
