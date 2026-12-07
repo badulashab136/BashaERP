@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Navigate, Outlet, useLocation } from 'react-router-dom';
+import { Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider';
 import { useCompany } from '../company/CompanyContext';
 import { canSeeScreen, roleLabel } from '../lib/permissions';
@@ -170,6 +170,7 @@ export function Shell() {
   const { session } = useAuth();
   const { company } = useCompany();
   const { pathname } = useLocation();
+  const navigate = useNavigate();
   const myRole = company?.role ?? null;
 
   const [mini,       setMini]       = useState(false);
@@ -281,14 +282,18 @@ export function Shell() {
     setOpenGroups(next);
   }
 
-  // NOT wired to navigation yet, on purpose — this pass is the visual layout
-  // only ("keep as text first, we'll build later"). Clicking a menu item just
-  // opens/highlights it in the sidebar; it does not change the page. Whatever
-  // screen is already open (via direct URL) keeps rendering in <Outlet/>.
+  // Most menu items are NOT wired to navigation yet, on purpose — this pass is
+  // the visual layout only ("keep as text first, we'll build later"). Clicking
+  // one just opens/highlights it in the sidebar; it does not change the page.
+  // "Company Profile" is the one screen that's actually been built so far
+  // (it lives outside the Shell, at /company-profile), so it's wired for real.
   function selectScreen(key: string) {
     const owner = visibleGroups.find((g) => g.sections.some((s) => s.items.some((it) => it.key === key)));
     if (owner) {
       setOpenGroups((prev) => (accordion ? { [owner.key]: true } : { ...prev, [owner.key]: true }));
+    }
+    if (key === 'company') {
+      navigate('/company-profile');
     }
   }
 

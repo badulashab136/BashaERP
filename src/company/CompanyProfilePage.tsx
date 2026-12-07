@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import './companyProfile.css';
 
 interface Branch {
@@ -263,6 +264,9 @@ export function CompanyProfilePage() {
             <span className="cp-pill-status">{savePill}</span>
           </div>
           <div className="cp-action-cluster">
+            <Link to="/" className="cp-btn" style={{ textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>
+              ← Back to ERP
+            </Link>
             <button type="button" className="cp-btn" onClick={exportJson}>
               Export JSON
             </button>

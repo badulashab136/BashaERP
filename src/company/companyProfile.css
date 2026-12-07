@@ -89,7 +89,7 @@
     gap: 6px;
 }
 
-.cp-page button.cp-btn {
+.cp-page button.cp-btn, .cp-page a.cp-btn {
     padding: 5px 10px;
     border-radius: 4px;
     border: 1px solid #cbd5e1;
@@ -101,19 +101,19 @@
     transition: all 0.12s ease;
 }
 
-.cp-page button.cp-btn:hover {
+.cp-page button.cp-btn:hover, .cp-page a.cp-btn:hover {
     background: var(--cp-primary-light);
     border-color: #93c5fd;
     color: var(--cp-primary);
 }
 
-.cp-page button.cp-btn.cp-primary {
+.cp-page button.cp-btn.cp-primary, .cp-page a.cp-btn.cp-primary {
     background: var(--cp-primary);
     color: #ffffff;
     border-color: var(--cp-primary);
 }
 
-.cp-page button.cp-btn.cp-primary:hover {
+.cp-page button.cp-btn.cp-primary:hover, .cp-page a.cp-btn.cp-primary:hover {
     background: var(--cp-primary-dark);
 }
 
