@@ -226,3 +226,32 @@
   color: #1d4ed8;
   flex-shrink: 0;
 }
+
+/* A portal-rendered menu (ManagedDropdown, SearchableDropdown's portal
+   variant) positions itself with an inline style instead of this class'
+   absolute/top/left — the class itself is just a marker. */
+.erp-dropdown-menu-portal {
+  position: fixed;
+}
+
+/* Right-hand cluster in a rich item's name row: the selected check mark
+   and, where the caller supplies them (ManagedDropdown's Supplier/Item
+   pickers), per-row Edit/Delete icon buttons for managing the underlying
+   master record without leaving the screen. */
+.erp-dropdown-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+button.erp-dropdown-icon-btn {
+  border: none;
+  background: none;
+  color: #9ca3af;
+  cursor: pointer;
+  font-size: 10px;
+  padding: 4px 6px;
+  border-radius: 6px;
+}
+button.erp-dropdown-icon-btn:hover { background: #eef2ff; color: #3b5bdb; }
+button.erp-dropdown-icon-btn.danger:hover { background: #fef2f2; color: #ef4444; }

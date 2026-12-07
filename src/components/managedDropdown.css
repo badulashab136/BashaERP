@@ -1,89 +1,26 @@
-/* ManagedDropdown — "Modern Clean" style (Radix/shadcn DropdownMenu look):
-   a plain white trigger with a light border and subtle hover tint, an
-   animated chevron that rotates open, and a rounded, padded floating panel
-   with a soft two-layer shadow that scales+fades in. Selected rows show an
-   accent check mark on the right instead of highlighted text, matching the
-   reference's "selected" state. */
+/* ManagedDropdown reuses the canonical erp-dropdown-* classes/markup from
+   Dropdown.css for everything a plain dropdown already looks like (trigger,
+   chevron, menu, item rows, selected state, check mark) — see the comment
+   atop ManagedDropdown.tsx. This file only adds the two things that style
+   doesn't cover: a standalone search box pinned to the top of the menu
+   (Dropdown/SearchableDropdown put search *in* the trigger itself, which
+   ManagedDropdown can't do since its trigger is a picker button, not a text
+   field), and sizing for the wrapper/menu that's specific to this variant. */
 
-:root {
-    --mdd-border: #e5e7eb;
-    --mdd-text: #111827;
-    --mdd-muted: #6b7280;
-    --mdd-hover: #f3f4f6;
-    --mdd-accent: #6366f1;
-    --mdd-danger: #ef4444;
-}
+.mdd-wrap { width: 100%; min-width: 0; }
 
-.mdd-wrap { position: relative; width: 100%; min-width: 0; }
-.mdd-wrap.mdd-disabled { opacity: 0.6; }
-
-button.mdd-trigger {
-    width: 100%; min-width: 0; text-align: left; display: flex; align-items: center;
-    justify-content: space-between; gap: 8px; cursor: pointer; background: transparent;
-    font-family: inherit; overflow: hidden; border: none; border-bottom: 1.5px solid var(--mdd-border);
-    border-radius: 0; padding: 6px 2px 7px; font-size: 11.5px; font-weight: 500; color: var(--mdd-text);
-    transition: border-color 0.15s ease, border-width 0.1s ease;
-}
-button.mdd-trigger:hover { border-bottom-color: #b5b9c6; }
-button.mdd-trigger:focus-visible { outline: 2px solid var(--mdd-accent); outline-offset: 2px; }
-.mdd-trigger-open { border-bottom: 2px solid var(--mdd-accent); padding-bottom: 6px; }
-
-button.mdd-trigger span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mdd-placeholder { color: #9aa0ab; font-weight: 400; }
-
-.mdd-caret {
-    width: 15px; height: 15px; flex-shrink: 0; color: #4b5563;
-    transition: transform 0.2s ease;
-}
-.mdd-trigger-open .mdd-caret { transform: rotate(180deg); color: var(--mdd-accent); }
-
-.mdd-panel {
-    position: fixed; max-width: 380px; background: #ffffff; border: 1px solid var(--mdd-border);
-    border-radius: 12px; padding: 6px;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.06);
-    z-index: 2000; display: flex; flex-direction: column; overflow: hidden;
-    transform-origin: top left;
-    animation: mdd-pop-in 0.15s ease;
-}
-@keyframes mdd-pop-in {
-    from { opacity: 0; transform: scale(0.96) translateY(-4px); }
-    to { opacity: 1; transform: scale(1) translateY(0); }
-}
+/* The canonical .erp-dropdown-menu scrolls as one block (fine for a plain
+   option list) — here the search box and "+ Add New" row need to stay
+   pinned above the list instead of scrolling away with it, so this turns
+   the menu into a flex column and gives just .mdd-list its own scroll. */
+.mdd-panel { display: flex; flex-direction: column; max-height: 300px; overflow: hidden; }
+.mdd-panel > button.erp-dropdown-add-new { flex-shrink: 0; }
+.mdd-list { max-height: 240px; overflow-y: auto; flex: 1; min-height: 0; }
 
 .mdd-search {
-    border: 1px solid var(--mdd-border); border-radius: 6px; margin: 0 0 6px; padding: 7px 10px;
-    font-size: 11.5px; outline: none; font-family: inherit; color: var(--mdd-text); flex-shrink: 0;
+    border: 1px solid #e5e7eb; border-radius: 6px; margin: 0 0 4px; padding: 7px 10px;
+    font-size: 11.5px; outline: none; font-family: inherit; color: #111827; flex-shrink: 0;
 }
-.mdd-search:focus { border-color: var(--mdd-accent); }
+.mdd-search:focus { border-color: #6366f1; }
 
-button.mdd-add-row {
-    border: none; border-radius: 6px; background: none; color: var(--mdd-accent);
-    font-size: 11px; font-weight: 600; padding: 8px 10px; margin-bottom: 4px; text-align: left; cursor: pointer;
-    display: flex; align-items: center; gap: 8px; flex-shrink: 0;
-    border-bottom: 1px solid var(--mdd-border); border-radius: 6px 6px 0 0;
-}
-button.mdd-add-row:hover, button.mdd-add-row:focus-visible { background: var(--mdd-hover); outline: none; }
-
-.mdd-list { max-height: 240px; overflow-y: auto; padding: 2px 0; }
-
-.mdd-row {
-    display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 7px;
-    cursor: pointer; transition: background 0.12s ease;
-}
-.mdd-row:hover, .mdd-row:focus-visible { background: var(--mdd-hover); }
-.mdd-row-selected { background: #eff4ff; }
-.mdd-row-selected:hover { background: #e7edfe; }
-.mdd-row-selected .mdd-row-label { color: var(--mdd-accent); font-weight: 600; }
-
-.mdd-row-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; overflow: hidden; flex: 1; }
-.mdd-row-label { font-size: 11.5px; font-weight: 500; color: var(--mdd-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mdd-row-sublabel { font-size: 9.5px; color: var(--mdd-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-.mdd-check { width: 13px; height: 13px; flex-shrink: 0; color: var(--mdd-accent); }
-
-.mdd-row-actions { display: flex; gap: 2px; flex-shrink: 0; }
-button.mdd-icon-btn { border: none; background: none; color: var(--mdd-muted); cursor: pointer; font-size: 10px; padding: 4px 6px; border-radius: 6px; }
-button.mdd-icon-btn:hover { background: #e7e8fb; color: var(--mdd-accent); }
-button.mdd-icon-btn.mdd-icon-danger:hover { background: #fef2f2; color: var(--mdd-danger); }
-
-.mdd-empty { padding: 14px 12px; font-size: 10.5px; color: #9aa0ab; text-align: center; }
+.mdd-row-actions { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
