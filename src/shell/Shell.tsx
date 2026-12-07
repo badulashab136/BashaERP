@@ -70,9 +70,11 @@ interface SbGroup {
   sections: SbSection[];
 }
 
-// Rebuilt fresh — same groups/order as before, one list drives both the
-// desktop rail and the mobile drawer.
-const GROUPS: SbGroup[] = [
+// Cleared again at the user's request — every page/route still works by
+// direct URL; only the menu listing them is empty.
+const GROUPS: SbGroup[] = [];
+/* previous content (restorable from git history, commit 8afd889):
+const _OLD_GROUPS: SbGroup[] = [
   {
     key: 'dashboard', label: 'Dashboard', icon: 'fa-gauge-high',
     sections: [{ items: [
@@ -145,6 +147,7 @@ const GROUPS: SbGroup[] = [
     ] }],
   },
 ];
+*/
 
 function todayStr() {
   const d = new Date();
