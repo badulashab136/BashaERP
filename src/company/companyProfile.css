@@ -42,6 +42,25 @@
     align-self: flex-start;
 }
 
+/* Embedded (in-Shell, /company route): fill the content area edge-to-edge
+   instead of floating as a centered card with gray margins around it.
+   The negative margin cancels .erp-content-area's own 18px/20px padding. */
+.cp-page.cp-embedded {
+    padding: 0;
+    margin: -18px -20px;
+    width: calc(100% + 40px);
+    min-height: calc(100% + 36px);
+}
+.cp-embedded .cp-shell {
+    width: 100%;
+    min-height: 100%;
+    border-left: none;
+    border-right: none;
+    border-top: none;
+    border-radius: 0;
+    box-shadow: none;
+}
+
 /* --- COMPACT HEADER --- */
 .cp-top-bar {
     padding: 8px 14px;

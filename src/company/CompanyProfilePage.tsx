@@ -480,7 +480,7 @@ export function CompanyProfilePage({ companyId, onSaved }: CompanyProfilePagePro
   const swift = profile.swift || '';
 
   return (
-    <div className="cp-page">
+    <div className={companyId ? 'cp-page cp-embedded' : 'cp-page'}>
       <div className="cp-shell">
         {/* HEADER */}
         <div className="cp-top-bar">
