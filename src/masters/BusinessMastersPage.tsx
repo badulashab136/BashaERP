@@ -759,13 +759,731 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
   );
 }
 
-function StockMasterTab() {
+const STOCK_GROUPS = [
+  'Sealants & Adhesives',
+  'PU Foams & Construction',
+  'Safety & PPE Supplies',
+  'Tools & Hardware',
+  'Chemicals & Solvents',
+];
+
+type ValMethod = 'Weighted Average' | 'FIFO' | 'Standard Cost';
+
+interface StockGodownRow {
+  id?: string;
+  name: string;
+  batch: string;
+  expiry: string;
+  qty: number;
+  rate: number;
+}
+
+interface StockItemFull {
+  id: string;
+  code: string;
+  nameEn: string;
+  nameAr: string;
+  group: string;
+  category: string;
+  unit: string;
+  altUnit: string;
+  convFactor: number;
+  hsCode: string;
+  cost: number;
+  price: number;
+  openingQty: number;
+  valMethod: ValMethod;
+  vatRate: number;
+  reorderLevel: number;
+  defaultGodown: string;
+  trackBatch: boolean;
+  allowNegativeStock: boolean;
+  active: boolean;
+  godowns: StockGodownRow[];
+}
+
+interface StockItemRow {
+  id: string;
+  code: string;
+  name_en: string;
+  name_ar: string | null;
+  stock_group: string | null;
+  category: string | null;
+  unit: string;
+  alt_unit: string | null;
+  conv_factor: number;
+  hs_code: string | null;
+  cost: number;
+  price: number;
+  opening_qty: number;
+  val_method: string;
+  vat_rate: number;
+  reorder_level: number;
+  default_godown: string;
+  track_batch: boolean;
+  allow_negative_stock: boolean;
+  active: boolean;
+}
+
+interface StockGodownDbRow {
+  id: string;
+  stock_item_id: string;
+  name: string | null;
+  batch: string | null;
+  expiry: string | null;
+  qty: number;
+  rate: number;
+}
+
+function rowToStockItem(r: StockItemRow, godowns: StockGodownRow[]): StockItemFull {
+  return {
+    id: r.id,
+    code: r.code,
+    nameEn: r.name_en,
+    nameAr: r.name_ar || '',
+    group: r.stock_group || STOCK_GROUPS[0],
+    category: r.category || '',
+    unit: r.unit || 'PCS',
+    altUnit: r.alt_unit || '',
+    convFactor: Number(r.conv_factor) || 1,
+    hsCode: r.hs_code || '',
+    cost: Number(r.cost) || 0,
+    price: Number(r.price) || 0,
+    openingQty: Number(r.opening_qty) || 0,
+    valMethod: (r.val_method as ValMethod) || 'Weighted Average',
+    vatRate: Number(r.vat_rate ?? 15),
+    reorderLevel: Number(r.reorder_level) || 0,
+    defaultGodown: r.default_godown || 'Main Warehouse',
+    trackBatch: Boolean(r.track_batch),
+    allowNegativeStock: Boolean(r.allow_negative_stock),
+    active: r.active !== false,
+    godowns: godowns.length ? godowns : [{ name: r.default_godown || 'Main Warehouse', batch: '', expiry: '', qty: Number(r.opening_qty) || 0, rate: Number(r.cost) || 0 }],
+  };
+}
+
+function godownDbRowToRow(r: StockGodownDbRow): StockGodownRow {
+  return { id: r.id, name: r.name || '', batch: r.batch || '', expiry: r.expiry || '', qty: Number(r.qty) || 0, rate: Number(r.rate) || 0 };
+}
+
+const DEFAULT_STOCK_ITEMS: Array<Omit<StockItemFull, 'id'>> = [
+  {
+    code: 'ITM-1001',
+    nameEn: 'Silirub N Neutral Silicone White 300ml',
+    nameAr: 'سيليكون نيوترال أبيض ٣٠٠ مل',
+    group: 'Sealants & Adhesives',
+    category: 'Soudal',
+    unit: 'PCS',
+    altUnit: 'CTN',
+    convFactor: 24,
+    hsCode: '3214.10.00',
+    cost: 11.5,
+    price: 16.0,
+    openingQty: 1200,
+    valMethod: 'Weighted Average',
+    vatRate: 15,
+    reorderLevel: 250,
+    defaultGodown: 'Main Warehouse',
+    trackBatch: true,
+    allowNegativeStock: false,
+    active: true,
+    godowns: [
+      { name: 'Main Warehouse', batch: 'B-2026-09', expiry: '2027-09-30', qty: 900, rate: 11.5 },
+      { name: 'Jeddah Godown', batch: 'B-2026-10', expiry: '2027-10-15', qty: 300, rate: 11.5 },
+    ],
+  },
+  {
+    code: 'ITM-1002',
+    nameEn: 'Soudatherm PU Gun Foam 750ml',
+    nameAr: 'فوم بولي يوريثان ٧٥٠ مل',
+    group: 'PU Foams & Construction',
+    category: 'Soudal',
+    unit: 'PCS',
+    altUnit: 'CTN',
+    convFactor: 12,
+    hsCode: '3909.50.00',
+    cost: 18.0,
+    price: 25.0,
+    openingQty: 600,
+    valMethod: 'Weighted Average',
+    vatRate: 15,
+    reorderLevel: 150,
+    defaultGodown: 'Main Warehouse',
+    trackBatch: true,
+    allowNegativeStock: false,
+    active: true,
+    godowns: [{ name: 'Main Warehouse', batch: 'PU-881', expiry: '2027-08-20', qty: 600, rate: 18.0 }],
+  },
+  {
+    code: 'ITM-1003',
+    nameEn: 'Nitrile Coated Safety Gloves (12 Pairs/Box)',
+    nameAr: 'قفازات أمان نيتريل ١٢ زوج',
+    group: 'Safety & PPE Supplies',
+    category: 'ProSafe',
+    unit: 'BOX',
+    altUnit: 'CTN',
+    convFactor: 10,
+    hsCode: '6116.10.00',
+    cost: 25.0,
+    price: 35.0,
+    openingQty: 200,
+    valMethod: 'FIFO',
+    vatRate: 15,
+    reorderLevel: 50,
+    defaultGodown: 'Main Warehouse',
+    trackBatch: false,
+    allowNegativeStock: false,
+    active: true,
+    godowns: [{ name: 'Main Warehouse', batch: '', expiry: '', qty: 200, rate: 25.0 }],
+  },
+];
+
+function blankStockForm(code: string): StockItemFull {
+  return {
+    id: '',
+    code,
+    nameEn: '',
+    nameAr: '',
+    group: STOCK_GROUPS[0],
+    category: '',
+    unit: 'PCS',
+    altUnit: '',
+    convFactor: 1,
+    hsCode: '',
+    cost: 0,
+    price: 0,
+    openingQty: 0,
+    valMethod: 'Weighted Average',
+    vatRate: 15,
+    reorderLevel: 0,
+    defaultGodown: 'Main Warehouse',
+    trackBatch: false,
+    allowNegativeStock: false,
+    active: true,
+    godowns: [{ name: 'Main Warehouse', batch: '', expiry: '', qty: 0, rate: 0 }],
+  };
+}
+
+interface StockMasterTabProps {
+  companyId: string;
+}
+
+function StockMasterTab({ companyId }: StockMasterTabProps) {
+  const [items, setItems] = useState<StockItemFull[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [form, setForm] = useState<StockItemFull>(blankStockForm(''));
+  const [badge, setBadge] = useState<{ text: string; saved: boolean }>({ text: 'New Item', saved: false });
+  const [audit, setAudit] = useState('Ready · TallyPrime Stock Item Master');
+  const [modalOpen, setModalOpen] = useState(false);
+
+  const [search, setSearch] = useState('');
+  const [filterGroup, setFilterGroup] = useState('All');
+  const [filterVal, setFilterVal] = useState<'All' | ValMethod>('All');
+
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      if (!supabase) {
+        setLoading(false);
+        return;
+      }
+      const { data: itemRows } = await supabase.from('stock_items').select('*').eq('company_id', companyId).order('code');
+      let iRows = (itemRows || []) as StockItemRow[];
+
+      if (iRows.length === 0) {
+        const seedPayload = DEFAULT_STOCK_ITEMS.map((it) => ({
+          company_id: companyId,
+          code: it.code,
+          name_en: it.nameEn,
+          name_ar: it.nameAr,
+          stock_group: it.group,
+          category: it.category,
+          unit: it.unit,
+          alt_unit: it.altUnit,
+          conv_factor: it.convFactor,
+          hs_code: it.hsCode,
+          cost: it.cost,
+          price: it.price,
+          opening_qty: it.openingQty,
+          val_method: it.valMethod,
+          vat_rate: it.vatRate,
+          reorder_level: it.reorderLevel,
+          default_godown: it.defaultGodown,
+          track_batch: it.trackBatch,
+          allow_negative_stock: it.allowNegativeStock,
+          active: it.active,
+        }));
+        const { data: inserted } = await supabase.from('stock_items').insert(seedPayload).select('*');
+        iRows = (inserted || []) as StockItemRow[];
+        if (iRows.length) {
+          const godownPayload = iRows.flatMap((row, idx) => {
+            const seedGodowns = DEFAULT_STOCK_ITEMS[idx]?.godowns || [];
+            return seedGodowns.map((g) => ({
+              stock_item_id: row.id,
+              name: g.name,
+              batch: g.batch || null,
+              expiry: g.expiry || null,
+              qty: g.qty,
+              rate: g.rate,
+            }));
+          });
+          if (godownPayload.length) {
+            await supabase.from('stock_item_godowns').insert(godownPayload);
+          }
+        }
+      }
+
+      const ids = iRows.map((r) => r.id);
+      let godownRows: StockGodownDbRow[] = [];
+      if (ids.length) {
+        const { data: godownData } = await supabase.from('stock_item_godowns').select('*').in('stock_item_id', ids);
+        godownRows = (godownData || []) as StockGodownDbRow[];
+      }
+      const godownsByItem = new Map<string, StockGodownRow[]>();
+      godownRows.forEach((g) => {
+        const list = godownsByItem.get(g.stock_item_id) || [];
+        list.push(godownDbRowToRow(g));
+        godownsByItem.set(g.stock_item_id, list);
+      });
+
+      const full = iRows.map((r) => rowToStockItem(r, godownsByItem.get(r.id) || []));
+
+      if (!cancelled) {
+        setItems(full);
+        setLoading(false);
+        if (full.length) {
+          loadItemInto(full[0], false);
+        } else {
+          setForm(blankStockForm('ITM-1001'));
+        }
+      }
+    }
+    load();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [companyId]);
+
+  function loadItemInto(it: StockItemFull, openModal = true) {
+    setSelectedId(it.id);
+    setForm({ ...it, godowns: it.godowns.map((g) => ({ ...g })) });
+    setBadge({ text: `Editing · ${it.code}`, saved: false });
+    if (openModal) setModalOpen(true);
+  }
+
+  function newItem() {
+    setSelectedId(null);
+    setBadge({ text: 'New Item', saved: false });
+    setForm(blankStockForm(`ITM-${1004 + items.length}`));
+    setModalOpen(true);
+  }
+
+  function closeModal() {
+    setModalOpen(false);
+  }
+
+  function updateGodownRow(i: number, patch: Partial<StockGodownRow>) {
+    setForm((f) => {
+      const godowns = f.godowns.map((g, idx) => (idx === i ? { ...g, ...patch } : g));
+      const openingQty = patch.qty !== undefined ? godowns.reduce((acc, g) => acc + (Number(g.qty) || 0), 0) : f.openingQty;
+      return { ...f, godowns, openingQty };
+    });
+  }
+
+  function addGodownRow() {
+    setForm((f) => ({ ...f, godowns: [...f.godowns, { name: 'Main Warehouse', batch: '', expiry: '', qty: 0, rate: f.cost }] }));
+  }
+
+  function removeGodownRow(i: number) {
+    setForm((f) => {
+      if (f.godowns.length <= 1) return f;
+      const godowns = f.godowns.filter((_, idx) => idx !== i);
+      const openingQty = godowns.reduce((acc, g) => acc + (Number(g.qty) || 0), 0);
+      return { ...f, godowns, openingQty };
+    });
+  }
+
+  async function saveItem() {
+    if (!supabase) return;
+    const code = form.code.trim();
+    const nameEn = form.nameEn.trim();
+    if (!code || !nameEn) return;
+
+    const payload = {
+      company_id: companyId,
+      code,
+      name_en: nameEn,
+      name_ar: form.nameAr.trim(),
+      stock_group: form.group,
+      category: form.category.trim(),
+      unit: form.unit,
+      alt_unit: form.altUnit.trim().toUpperCase(),
+      conv_factor: form.convFactor,
+      hs_code: form.hsCode.trim(),
+      cost: form.cost,
+      price: form.price,
+      opening_qty: form.openingQty,
+      val_method: form.valMethod,
+      vat_rate: form.vatRate,
+      reorder_level: form.reorderLevel,
+      default_godown: form.defaultGodown.trim() || 'Main Warehouse',
+      track_batch: form.trackBatch,
+      allow_negative_stock: form.allowNegativeStock,
+      active: form.active,
+    };
+
+    let itemId = selectedId;
+    if (itemId) {
+      const { error } = await supabase.from('stock_items').update(payload).eq('id', itemId);
+      if (error) return;
+    } else {
+      const { data, error } = await supabase.from('stock_items').insert(payload).select('id').single();
+      if (error || !data) return;
+      itemId = (data as { id: string }).id;
+    }
+
+    await supabase.from('stock_item_godowns').delete().eq('stock_item_id', itemId);
+    const godownRows = form.godowns
+      .filter((g) => g.name.trim() || g.qty)
+      .map((g) => ({
+        stock_item_id: itemId,
+        name: g.name.trim() || null,
+        batch: g.batch.trim() || null,
+        expiry: g.expiry || null,
+        qty: g.qty,
+        rate: g.rate,
+      }));
+    let savedGodowns: StockGodownRow[] = [];
+    if (godownRows.length) {
+      const { data: insertedGodowns } = await supabase.from('stock_item_godowns').insert(godownRows).select('*');
+      savedGodowns = ((insertedGodowns || []) as StockGodownDbRow[]).map(godownDbRowToRow);
+    }
+
+    const savedItem: StockItemFull = { ...form, id: itemId as string, godowns: savedGodowns.length ? savedGodowns : form.godowns };
+    setItems((prev) => {
+      const idx = prev.findIndex((it) => it.id === itemId);
+      if (idx !== -1) {
+        const next = [...prev];
+        next[idx] = savedItem;
+        return next;
+      }
+      return [savedItem, ...prev];
+    });
+    setSelectedId(itemId);
+    setForm(savedItem);
+    setBadge({ text: `Saved · ${savedItem.code}`, saved: true });
+    setAudit(`Saved ${savedItem.code} (${savedItem.nameEn}) at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
+    setModalOpen(false);
+  }
+
+  async function deleteItem(it: StockItemFull) {
+    if (!supabase) return;
+    if (!window.confirm(`Delete stock item "${it.nameEn}"? This cannot be undone.`)) return;
+    const { error } = await supabase.from('stock_items').delete().eq('id', it.id);
+    if (error) return;
+    setItems((prev) => prev.filter((x) => x.id !== it.id));
+    if (selectedId === it.id) newItem();
+  }
+
+  const q = search.trim().toLowerCase();
+  const filteredItems = useMemo(() => {
+    return items.filter((it) => {
+      const mq =
+        !q ||
+        it.code.toLowerCase().includes(q) ||
+        it.nameEn.toLowerCase().includes(q) ||
+        it.nameAr.toLowerCase().includes(q) ||
+        it.hsCode.toLowerCase().includes(q) ||
+        it.group.toLowerCase().includes(q);
+      return mq && (filterGroup === 'All' || it.group === filterGroup) && (filterVal === 'All' || it.valMethod === filterVal);
+    });
+  }, [items, q, filterGroup, filterVal]);
+
+  const openingValue = (form.openingQty || 0) * (form.cost || 0);
+
+  if (loading) return <p className="empty">Loading…</p>;
+
   return (
-    <div className="bm-sec-box">
-      <div className="bm-placeholder">
-        Stock Master is coming soon — share the mockup for this tab and it'll be built the same way as Ledger Master.
+    <>
+      <div className="bm-sec-box">
+        <div className="bm-sec-head">
+          <span>Stock Item Master Directory ({filteredItems.length} Items)</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ fontWeight: 500, color: 'var(--bm-muted)', fontSize: '9.5px' }}>{audit}</span>
+            <button type="button" className="bm-btn bm-primary bm-xs" onClick={newItem}>+ New Item</button>
+          </div>
+        </div>
+        <div className="bm-filter-row">
+          <div className="bm-f-grp">
+            <label className="bm-f-lbl"><span>Search SKU / Item Code, Name (EN/AR), Group, or HS Code</span><span className="bm-ar">بحث</span></label>
+            <input type="text" className="bm-u-in" placeholder="Search stock item..." value={search} onChange={(e) => setSearch(e.target.value)} />
+          </div>
+          <div className="bm-f-grp">
+            <label className="bm-f-lbl"><span>Stock Group</span><span className="bm-ar">مجموعة الصنف</span></label>
+            <select className="bm-u-sel" value={filterGroup} onChange={(e) => setFilterGroup(e.target.value)}>
+              <option value="All">All Groups</option>
+              {STOCK_GROUPS.map((g) => (
+                <option key={g} value={g}>{g}</option>
+              ))}
+            </select>
+          </div>
+          <div className="bm-f-grp">
+            <label className="bm-f-lbl"><span>Valuation Method</span><span className="bm-ar">طريقة التقييم</span></label>
+            <select className="bm-u-sel" value={filterVal} onChange={(e) => setFilterVal(e.target.value as 'All' | ValMethod)}>
+              <option value="All">All</option>
+              <option value="Weighted Average">Weighted Average</option>
+              <option value="FIFO">FIFO</option>
+              <option value="Standard Cost">Standard Cost</option>
+            </select>
+          </div>
+        </div>
+        <div style={{ maxHeight: 155, overflowY: 'auto' }}>
+          <table className="bm-l-table">
+            <thead>
+              <tr>
+                <th style={{ width: '11%' }}>SKU / Code</th>
+                <th style={{ width: '24%' }}>Stock Item Name (EN)</th>
+                <th style={{ width: '17%', textAlign: 'right' }}>اسم الصنف بالعربي</th>
+                <th style={{ width: '14%' }}>Stock Group</th>
+                <th style={{ width: '6%' }}>Unit</th>
+                <th style={{ width: '9%', textAlign: 'right' }}>Cost (SAR)</th>
+                <th style={{ width: '11%', textAlign: 'right' }}>Opening Qty</th>
+                <th style={{ width: '8%', textAlign: 'center' }}>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredItems.map((it) => (
+                <tr key={it.id} className={`bm-ledger-row${selectedId === it.id ? ' bm-selected' : ''}`} onClick={() => loadItemInto(it)}>
+                  <td style={{ fontWeight: 700, color: 'var(--bm-primary)' }}>{it.code}</td>
+                  <td style={{ fontWeight: 600 }}>{it.nameEn}</td>
+                  <td style={{ fontFamily: "'Cairo', sans-serif", textAlign: 'right' }}>{it.nameAr}</td>
+                  <td>{it.group}</td>
+                  <td>{it.unit}</td>
+                  <td style={{ textAlign: 'right' }}>{fmt(it.cost)}</td>
+                  <td style={{ textAlign: 'right', fontWeight: 700, color: 'var(--bm-primary)' }}>{it.openingQty.toLocaleString('en-US')} {it.unit}</td>
+                  <td>
+                    <div className="bm-row-actions">
+                      <button
+                        type="button"
+                        className="bm-del-btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          deleteItem(it);
+                        }}
+                        title="Delete stock item"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+              {filteredItems.length === 0 && (
+                <tr>
+                  <td colSpan={8} style={{ textAlign: 'center', color: 'var(--bm-muted)', padding: '14px' }}>No matching stock items.</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
-    </div>
+
+      {modalOpen && (
+        <div className="bm-modal-bg" onClick={(e) => e.target === e.currentTarget && closeModal()}>
+          <div className="bm-modal-box">
+            <div className="bm-modal-head">
+              <span>{selectedId ? `Stock Item Alteration · ${form.code}` : 'Stock Item Creation (TallyPrime)'}</span>
+              <button type="button" className="bm-modal-close" onClick={closeModal}>✕</button>
+            </div>
+            <div className="bm-modal-body">
+              <div className="bm-grid-2">
+                <div className="bm-sec-box">
+                  <div className="bm-sec-head">
+                    <span>Identity, UOM &amp; Pricing</span>
+                    <span className="bm-ar">بيانات الصنف والوحدات</span>
+                  </div>
+                  <div className="bm-sec-body">
+                    <div className="bm-f-grid-3" style={{ marginBottom: 8 }}>
+                      <div className="bm-f-grp">
+                        <label className="bm-f-lbl"><span>Item Code / SKU *</span><span className="bm-ar">رمز الصنف</span></label>
+                        <input type="text" className="bm-u-in" style={{ fontWeight: 700, color: 'var(--bm-primary)' }} value={form.code} onChange={(e) => setForm((f) => ({ ...f, code: e.target.value }))} />
+                      </div>
+                      <div className="bm-f-grp">
+                        <label className="bm-f-lbl"><span>Stock Group *</span><span className="bm-ar">المجموعة</span></label>
+                        <select className="bm-u-sel" value={form.group} onChange={(e) => setForm((f) => ({ ...f, group: e.target.value }))}>
+                          {STOCK_GROUPS.map((g) => (
+                            <option key={g} value={g}>{g}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="bm-f-grp">
+                        <label className="bm-f-lbl"><span>Category / Brand</span><span className="bm-ar">العلامة التجارية</span></label>
+                        <input type="text" className="bm-u-in" placeholder="e.g. Soudal / Safety" value={form.category} onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))} />
+                      </div>
+                    </div>
+
+                    <div className="bm-f-grid-2" style={{ marginBottom: 8 }}>
+                      <div className="bm-f-grp">
+                        <label className="bm-f-lbl"><span>Item Name (English) *</span><span className="bm-ar">اسم الصنف إنجليزي</span></label>
+                        <input type="text" className="bm-u-in" value={form.nameEn} onChange={(e) => setForm((f) => ({ ...f, nameEn: e.target.value }))} />
+                      </div>
+                      <div className="bm-f-grp">
+                        <label className="bm-f-lbl"><span>Item Name (Arabic)</span><span className="bm-ar">اسم الصنف عربي</span></label>
+                        <input type="text" className="bm-u-in bm-ar" value={form.nameAr} onChange={(e) => setForm((f) => ({ ...f, nameAr: e.target.value }))} />
+                      </div>
+                    </div>
+
+                    <div className="bm-f-grid-4" style={{ marginBottom: 8 }}>
+                      <div className="bm-f-grp">
+                        <label className="bm-f-lbl"><span>Base UOM *</span><span className="bm-ar">الوحدة</span></label>
+                        <select className="bm-u-sel" style={{ fontWeight: 700 }} value={form.unit} onChange={(e) => setForm((f) => ({ ...f, unit: e.target.value }))}>
+                          <option value="PCS">PCS</option>
+                          <option value="BOX">BOX</option>
+                          <option value="CTN">CTN</option>
+                          <option value="KG">KG</option>
+                          <option value="LTR">LTR</option>
+                          <option value="MTR">MTR</option>
+                        </select>
+                      </div>
+                      <div className="bm-f-grp">
+                        <label className="bm-f-lbl"><span>Alt. UOM</span><span className="bm-ar">وحدة بديلة</span></label>
+                        <input type="text" className="bm-u-in" placeholder="e.g. CTN" value={form.altUnit} onChange={(e) => setForm((f) => ({ ...f, altUnit: e.target.value }))} />
+                      </div>
+                      <div className="bm-f-grp">
+                        <label className="bm-f-lbl"><span>Conv. Factor</span><span className="bm-ar">معامل التحويل</span></label>
+                        <input type="number" className="bm-u-in bm-num" step="0.01" value={form.convFactor} onChange={(e) => setForm((f) => ({ ...f, convFactor: parseFloat(e.target.value) || 1 }))} />
+                      </div>
+                      <div className="bm-f-grp">
+                        <label className="bm-f-lbl"><span>HS Code (ZATCA)</span><span className="bm-ar">الرمز الجمركي</span></label>
+                        <input type="text" className="bm-u-in" placeholder="e.g. 3214.10.00" value={form.hsCode} onChange={(e) => setForm((f) => ({ ...f, hsCode: e.target.value }))} />
+                      </div>
+                    </div>
+
+                    <div className="bm-f-grid-4">
+                      <div className="bm-f-grp">
+                        <label className="bm-f-lbl"><span>Standard Cost (SAR)</span><span className="bm-ar">التكلفة</span></label>
+                        <input type="number" className="bm-u-in bm-num" step="0.01" value={form.cost} onChange={(e) => setForm((f) => ({ ...f, cost: parseFloat(e.target.value) || 0 }))} />
+                      </div>
+                      <div className="bm-f-grp">
+                        <label className="bm-f-lbl"><span>Selling Price (SAR)</span><span className="bm-ar">سعر البيع</span></label>
+                        <input type="number" className="bm-u-in bm-num" step="0.01" value={form.price} onChange={(e) => setForm((f) => ({ ...f, price: parseFloat(e.target.value) || 0 }))} />
+                      </div>
+                      <div className="bm-f-grp">
+                        <label className="bm-f-lbl"><span>Opening Qty</span><span className="bm-ar">الكمية الافتتاحية</span></label>
+                        <input type="number" className="bm-u-in bm-num" step="0.01" style={{ fontWeight: 700, color: 'var(--bm-primary)' }} value={form.openingQty} onChange={(e) => setForm((f) => ({ ...f, openingQty: parseFloat(e.target.value) || 0 }))} />
+                      </div>
+                      <div className="bm-f-grp">
+                        <label className="bm-f-lbl"><span>Opening Value (SAR)</span><span className="bm-ar">القيمة الافتتاحية</span></label>
+                        <input type="text" className="bm-u-in bm-num" readOnly value={fmt(openingValue)} style={{ fontWeight: 700, color: 'var(--bm-primary)' }} />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bm-sec-box">
+                  <div className="bm-sec-head">
+                    <span>Valuation, VAT &amp; Inventory Controls</span>
+                    <span className="bm-ar">التقييم والضريبة والمخزون</span>
+                  </div>
+                  <div className="bm-sec-body">
+                    <div className="bm-f-grid-2" style={{ marginBottom: 6 }}>
+                      <div className="bm-f-grp">
+                        <label className="bm-f-lbl"><span>Costing Method</span><span className="bm-ar">طريقة التكلفة</span></label>
+                        <select className="bm-u-sel" value={form.valMethod} onChange={(e) => setForm((f) => ({ ...f, valMethod: e.target.value as ValMethod }))}>
+                          <option value="Weighted Average">Weighted Average</option>
+                          <option value="FIFO">FIFO</option>
+                          <option value="Standard Cost">Standard Cost</option>
+                        </select>
+                      </div>
+                      <div className="bm-f-grp">
+                        <label className="bm-f-lbl"><span>KSA VAT Rate</span><span className="bm-ar">نسبة الضريبة</span></label>
+                        <select className="bm-u-sel" style={{ fontWeight: 700 }} value={form.vatRate} onChange={(e) => setForm((f) => ({ ...f, vatRate: parseFloat(e.target.value) || 0 }))}>
+                          <option value={15}>15% (Standard VAT)</option>
+                          <option value={0}>0% (Zero-Rated / Export)</option>
+                        </select>
+                      </div>
+                      <div className="bm-f-grp">
+                        <label className="bm-f-lbl"><span>Reorder Level</span><span className="bm-ar">حد إعادة الطلب</span></label>
+                        <input type="number" className="bm-u-in bm-num" value={form.reorderLevel} onChange={(e) => setForm((f) => ({ ...f, reorderLevel: parseFloat(e.target.value) || 0 }))} />
+                      </div>
+                      <div className="bm-f-grp">
+                        <label className="bm-f-lbl"><span>Default Godown</span><span className="bm-ar">المستودع الافتراضي</span></label>
+                        <input type="text" className="bm-u-in" value={form.defaultGodown} onChange={(e) => setForm((f) => ({ ...f, defaultGodown: e.target.value }))} />
+                      </div>
+                    </div>
+
+                    <div className="bm-tgl-row">
+                      <span>Track Batch &amp; Expiry Dates</span>
+                      <label className="bm-sw">
+                        <input type="checkbox" checked={form.trackBatch} onChange={(e) => setForm((f) => ({ ...f, trackBatch: e.target.checked }))} />
+                        <span className="bm-sl"></span>
+                      </label>
+                    </div>
+                    <div className="bm-tgl-row">
+                      <span>Allow Negative Stock</span>
+                      <label className="bm-sw">
+                        <input type="checkbox" checked={form.allowNegativeStock} onChange={(e) => setForm((f) => ({ ...f, allowNegativeStock: e.target.checked }))} />
+                        <span className="bm-sl"></span>
+                      </label>
+                    </div>
+                    <div className="bm-tgl-row">
+                      <span>Active Stock Item</span>
+                      <label className="bm-sw">
+                        <input type="checkbox" checked={form.active} onChange={(e) => setForm((f) => ({ ...f, active: e.target.checked }))} />
+                        <span className="bm-sl"></span>
+                      </label>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="bm-sec-box">
+                <div className="bm-sec-head">
+                  <span>Godown / Warehouse Opening Stock Allocation</span>
+                  <button type="button" className="bm-btn bm-primary bm-xs" onClick={addGodownRow}>+ Add Godown</button>
+                </div>
+                <div style={{ overflowX: 'auto' }}>
+                  <table className="bm-l-table">
+                    <thead>
+                      <tr>
+                        <th style={{ width: '28%' }}>Godown / Warehouse</th>
+                        <th style={{ width: '18%' }}>Batch / Lot No.</th>
+                        <th style={{ width: '16%' }}>Expiry Date</th>
+                        <th style={{ width: '14%', textAlign: 'right' }}>Qty</th>
+                        <th style={{ width: '14%', textAlign: 'right' }}>Rate (SAR)</th>
+                        <th style={{ width: '10%', textAlign: 'center' }}></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {form.godowns.map((g, i) => (
+                        <tr key={g.id || `new-${i}`}>
+                          <td><input type="text" className="bm-u-in" placeholder="Godown name" value={g.name} onChange={(e) => updateGodownRow(i, { name: e.target.value })} /></td>
+                          <td><input type="text" className="bm-u-in" placeholder="Batch #" value={g.batch} onChange={(e) => updateGodownRow(i, { batch: e.target.value })} /></td>
+                          <td><input type="date" className="bm-u-in" value={g.expiry} onChange={(e) => updateGodownRow(i, { expiry: e.target.value })} /></td>
+                          <td><input type="number" className="bm-u-in bm-num" step="0.01" value={g.qty} onChange={(e) => updateGodownRow(i, { qty: parseFloat(e.target.value) || 0 })} /></td>
+                          <td><input type="number" className="bm-u-in bm-num" step="0.01" value={g.rate} onChange={(e) => updateGodownRow(i, { rate: parseFloat(e.target.value) || 0 })} /></td>
+                          <td style={{ textAlign: 'center' }}>
+                            <button type="button" onClick={() => removeGodownRow(i)} style={{ border: 'none', background: 'none', color: 'var(--bm-danger)', cursor: 'pointer' }}>✕</button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+            <div className="bm-modal-foot">
+              <span className={`bm-pill-status${badge.saved ? ' bm-saved' : ''}`}>{badge.text}</span>
+              <div className="bm-action-cluster">
+                <button type="button" className="bm-btn" onClick={closeModal}>Cancel</button>
+                <button type="button" className="bm-btn bm-primary" onClick={saveItem}>Save Stock Item</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -805,7 +1523,7 @@ export function BusinessMastersPage({ companyId }: BusinessMastersPageProps) {
 
         <div className="bm-workspace">
           {tab === 'ledger' && <LedgerMasterTab companyId={companyId} />}
-          {tab === 'stock' && <StockMasterTab />}
+          {tab === 'stock' && <StockMasterTab companyId={companyId} />}
           {tab === 'costcenter' && <CostCenterTab />}
         </div>
       </div>

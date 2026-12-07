@@ -387,9 +387,10 @@
 }
 
 .bm-modal-box {
-    width: 920px;
-    max-width: 96vw;
-    max-height: 92vh;
+    width: 1020px;
+    max-width: 97vw;
+    height: 94vh;
+    max-height: 94vh;
     background: #ffffff;
     border: 1px solid var(--bm-primary-border);
     border-radius: 6px;
@@ -428,6 +429,8 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
+    flex: 1;
+    min-height: 0;
 }
 
 .bm-modal-foot {
