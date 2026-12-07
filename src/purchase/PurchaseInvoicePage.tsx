@@ -1,10 +1,13 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import './PurchaseInvoicePage.css';
+import '../shared/printDocument.css';
 import Dropdown from '../components/Dropdown';
 import SearchableDropdown from '../components/SearchableDropdown';
 import { loadCompanyHeader, loadApprovalRulesCache } from '../company/CompanyProfilePage';
 import { useCompany } from '../company/CompanyContext';
+import { useAuth } from '../auth/AuthProvider';
+import { resolvePreparedBy, printDateToday } from '../shared/printHelpers';
 import { fetchPurchaseDocuments, upsertPurchaseDocument, deletePurchaseDocument, type PurchaseDocRow } from '../lib/purchaseDocuments';
 import { nextDocumentNumber } from '../lib/numbering';
 import ItemHistoryPopup from '../components/ItemHistoryPopup';
@@ -375,6 +378,8 @@ export default function PurchaseInvoicePage() {
   const [eligiblePOs, setEligiblePOs] = useState<PORef[]>(loadEligiblePOs);
   const [approverNames, setApproverNames] = useState<string[]>(loadApproverNames);
   const [company] = useState(() => loadCompanyHeader());
+  const { session } = useAuth();
+  const preparedBy = resolvePreparedBy(session?.user?.email);
   const [view, setView] = useState<'list' | 'form'>('list');
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState<PurchaseInvoice>(() => blankInvoice([]));
@@ -1124,123 +1129,155 @@ export default function PurchaseInvoicePage() {
     </div>
 
     {/* ── Print view — shown only when printing (see @media print), built from the live form ── */}
-    <div className="piprint-page">
-      <div className="piprint-header">
-        <div className="piprint-company">
-          <h1>{company.nameEn || 'Your Company Name'}</h1>
-          {company.address && <p>{company.address}</p>}
-          <p>{[company.phone && `Phone: ${company.phone}`, company.email && `Email: ${company.email}`].filter(Boolean).join(' | ')}</p>
-          {company.vat && <p className="piprint-vat">VAT No: {company.vat}</p>}
-        </div>
-        <div className="piprint-doctitle">
-          <h2>Purchase Invoice</h2>
-          <div className="piprint-ponumber">{form.invoiceNumber}</div>
-          <div className="piprint-status-badge">{form.status.toUpperCase()}</div>
-        </div>
-      </div>
-
-      <div className="piprint-info-grid">
-        <div className="piprint-info-box piprint-supplier-box">
-          <div className="piprint-box-header"><i className="fa-solid fa-truck" /> Supplier Details</div>
-          <div className="piprint-box-body">
-            <div className="piprint-info-row"><span className="piprint-label">Supplier:</span><span className="piprint-value">{form.supplierName || '—'}</span></div>
-            <div className="piprint-info-row"><span className="piprint-label">Group:</span><span className="piprint-value">{form.supplierGroup || '—'}</span></div>
-            <div className="piprint-info-row"><span className="piprint-label">VAT No:</span><span className="piprint-value">{form.supplierVat || '—'}</span></div>
-            <div className="piprint-info-row"><span className="piprint-label">Address:</span><span className="piprint-value">{form.supplierAddress || '—'}</span></div>
-            <div className="piprint-info-row"><span className="piprint-label">Contact:</span><span className="piprint-value">{form.supplierContact || '—'}</span></div>
+    <div className="print-doc">
+      <div className="page">
+        <div className="header-top">
+          <div className="company-info-block">
+            <div className="company-name-lang">
+              <span>{company.nameEn || 'Your Company Name'}</span>
+              {company.nameAr && <div className="divider" />}
+              {company.nameAr && <span className="ar">{company.nameAr}</span>}
+            </div>
+            <div className="reg-badges">
+              {company.cr && <div className="reg-badge">CR {company.cr}</div>}
+              {company.cr && company.vat && <span className="reg-dot">·</span>}
+              {company.vat && <div className="reg-badge">VAT {company.vat}</div>}
+            </div>
+            <div className="company-address">
+              {[company.phone && `Phone: ${company.phone}`, company.email && `Email: ${company.email}`].filter(Boolean).join(' | ')}
+            </div>
+          </div>
+          <div className="company-logo-box">
+            {company.logoUrl
+              ? <img src={company.logoUrl} alt="Company logo" className="company-logo-img" />
+              : <div className="company-name-fallback">{company.nameEn || 'Your Company'}</div>}
           </div>
         </div>
 
-        <div className="piprint-info-box piprint-poinfo-box">
-          <div className="piprint-box-header"><i className="fa-solid fa-file-lines" /> Invoice Information</div>
-          <div className="piprint-box-body">
-            <div className="piprint-info-row"><span className="piprint-label">Invoice No:</span><span className="piprint-value">{form.invoiceNumber}</span></div>
-            <div className="piprint-info-row"><span className="piprint-label">Invoice Date:</span><span className="piprint-value">{form.invoiceDate}</span></div>
-            <div className="piprint-info-row"><span className="piprint-label">Against PO:</span><span className="piprint-value">{form.poNumber || '—'}</span></div>
-            <div className="piprint-info-row"><span className="piprint-label">Warehouse:</span><span className="piprint-value">{warehouses.find(w => w.id === form.warehouseId)?.nameEn || '—'}</span></div>
-            <div className="piprint-info-row"><span className="piprint-label">Supplier Inv. No:</span><span className="piprint-value">{form.supplierInvoiceNo || '—'}</span></div>
+        <div className="header-divider" />
+
+        <div className="doc-title-center">
+          <span className="en-title">Purchase Invoice</span>
+          <span className="title-sep">·</span>
+          <span className="ar-title">فاتورة مشتريات</span>
+        </div>
+
+        <div className="info-grid">
+          <div className="info-box">
+            <div className="box-header">
+              <div className="bilingual-title"><span><i className="fa-solid fa-truck" /> Supplier Details</span><span className="ar">تفاصيل المورد</span></div>
+            </div>
+            <div className="box-body">
+              <div className="info-row"><span className="label">Supplier</span><span className="value">:  {form.supplierName || '—'}</span></div>
+              <div className="info-row"><span className="label">Group</span><span className="value">:  {form.supplierGroup || '—'}</span></div>
+              <div className="info-row"><span className="label">VAT No</span><span className="value">:  {form.supplierVat || '—'}</span></div>
+              <div className="info-row"><span className="label">Address</span><span className="value">:  {form.supplierAddress || '—'}</span></div>
+              <div className="info-row"><span className="label">Contact</span><span className="value">:  {form.supplierContact || '—'}</span></div>
+            </div>
+          </div>
+
+          <div className="info-box">
+            <div className="box-header">
+              <div className="bilingual-title"><span><i className="fa-solid fa-file-lines" /> Invoice &amp; Terms</span><span className="ar">بيانات الفاتورة</span></div>
+            </div>
+            <div className="box-body">
+              <div className="info-row"><span className="label">Invoice No</span><span className="value">:  {form.invoiceNumber}</span></div>
+              <div className="info-row"><span className="label">Invoice Date</span><span className="value">:  {form.invoiceDate}</span></div>
+              <div className="info-row"><span className="label">Against PO</span><span className="value">:  {form.poNumber || '—'}</span></div>
+              <div className="info-row"><span className="label">Warehouse</span><span className="value">:  {warehouses.find(w => w.id === form.warehouseId)?.nameEn || '—'}</span></div>
+              <div className="info-row"><span className="label">Supplier Inv. No</span><span className="value">:  {form.supplierInvoiceNo || '—'}</span></div>
+              <div className="info-divider" />
+              <div className="info-row"><span className="label">Payment Terms</span><span className="value">:  {form.paymentTerms || '—'}</span></div>
+              <div className="info-row"><span className="label">Due Date</span><span className="value">:  {form.dueDate || '—'}</span></div>
+            </div>
           </div>
         </div>
 
-        <div className="piprint-info-box piprint-delivery-box">
-          <div className="piprint-box-header"><i className="fa-solid fa-gear" /> Payment</div>
-          <div className="piprint-box-body">
-            <div className="piprint-info-row"><span className="piprint-label">Payment Terms:</span><span className="piprint-value">{form.paymentTerms || '—'}</span></div>
-            <div className="piprint-info-row"><span className="piprint-label">Due Date:</span><span className="piprint-value">{form.dueDate || '—'}</span></div>
-          </div>
-        </div>
-      </div>
-
-      <div className="piprint-items-section">
-        <div className="piprint-section-title"><i className="fa-solid fa-box" /> Invoice Items</div>
-        <table className="piprint-table">
-          <colgroup>
-            <col style={{ width: '4%' }} /><col style={{ width: '10%' }} /><col style={{ width: '23%' }} />
-            <col style={{ width: '7%' }} /><col style={{ width: '7%' }} /><col style={{ width: '9%' }} />
-            <col style={{ width: '6%' }} /><col style={{ width: '9%' }} /><col style={{ width: '6%' }} />
-            <col style={{ width: '9%' }} /><col style={{ width: '10%' }} />
-          </colgroup>
-          <thead>
-            <tr>
-              <th className="piprint-center">#</th>
-              <th>Code</th>
-              <th>Description</th>
-              <th className="piprint-center">Unit</th>
-              <th className="piprint-num">Qty</th>
-              <th className="piprint-num">Price</th>
-              <th className="piprint-num">Disc%</th>
-              <th className="piprint-num">Taxable</th>
-              <th className="piprint-center">VAT%</th>
-              <th className="piprint-num">VAT Amt</th>
-              <th className="piprint-num">Total</th>
-            </tr>
-          </thead>
-          <tbody>
-            {form.lines.filter(l => l.description.trim()).map((l, idx) => (
-              <tr key={l.id}>
-                <td className="piprint-center">{idx + 1}</td>
-                <td>{l.code || '—'}</td>
-                <td className="piprint-desc">{l.description}</td>
-                <td className="piprint-center">{l.unit || '—'}</td>
-                <td className="piprint-num">{l.qty}</td>
-                <td className="piprint-num">{money(l.price)}</td>
-                <td className="piprint-num">{l.discPct}</td>
-                <td className="piprint-num">{money(lineTaxable(l))}</td>
-                <td className="piprint-center">{l.itemId ? `${l.vatPct}%` : ''}</td>
-                <td className="piprint-num">{money(lineVatAmt(l))}</td>
-                <td className="piprint-num piprint-strong">{money(lineTotal(l))}</td>
+        <div className="items-section">
+          <table>
+            <colgroup>
+              <col style={{ width: '4%' }} /><col style={{ width: '10%' }} /><col style={{ width: '23%' }} />
+              <col style={{ width: '7%' }} /><col style={{ width: '7%' }} /><col style={{ width: '9%' }} />
+              <col style={{ width: '6%' }} /><col style={{ width: '9%' }} /><col style={{ width: '6%' }} />
+              <col style={{ width: '9%' }} /><col style={{ width: '10%' }} />
+            </colgroup>
+            <thead>
+              <tr>
+                <th className="center">#</th>
+                <th>Code</th>
+                <th>Description</th>
+                <th className="center">Unit</th>
+                <th className="num">Qty</th>
+                <th className="num">Price</th>
+                <th className="num">Disc%</th>
+                <th className="num">Taxable</th>
+                <th className="center">VAT%</th>
+                <th className="num">VAT Amt</th>
+                <th className="num">Total</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      <div className="piprint-bottom-grid">
-        <div className="piprint-notes-box">
-          <div className="piprint-box-header"><i className="fa-solid fa-circle-info" /> Notes</div>
-          <div className="piprint-box-body">{form.notes || '—'}</div>
+            </thead>
+            <tbody>
+              {form.lines.filter(l => l.description.trim()).map((l, idx) => (
+                <tr key={l.id}>
+                  <td className="center">{idx + 1}</td>
+                  <td className="center">{l.code || '—'}</td>
+                  <td className="desc">{l.description}</td>
+                  <td className="center">{l.unit || '—'}</td>
+                  <td className="num">{l.qty}</td>
+                  <td className="num">{money(l.price)}</td>
+                  <td className="num">{l.discPct}</td>
+                  <td className="num">{money(lineTaxable(l))}</td>
+                  <td className="center">{l.itemId ? `${l.vatPct}%` : ''}</td>
+                  <td className="num">{money(lineVatAmt(l))}</td>
+                  <td className="num" style={{ fontWeight: 600 }}>{money(lineTotal(l))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
-        <div className="piprint-summary-box">
-          <div className="piprint-box-header"><i className="fa-solid fa-calculator" /> Financial Summary</div>
-          <div className="piprint-box-body">
-            <div className="piprint-summary-row"><span>Subtotal:</span><span>SAR {money(totals.subtotal)}</span></div>
-            <div className="piprint-summary-row"><span>Discount:</span><span>SAR {money(totals.discount)}</span></div>
-            <div className="piprint-summary-row"><span>Taxable Amount:</span><span>SAR {money(totals.taxable)}</span></div>
-            <div className="piprint-summary-row"><span>VAT:</span><span>SAR {money(totals.vat)}</span></div>
-            <div className="piprint-summary-row piprint-total"><span>Invoice Total:</span><span>SAR {money(totals.total)}</span></div>
+
+        <div className="bottom-grid">
+          <div className="notes-box">
+            <div className="box-header">
+              <div className="bilingual-title"><span><i className="fa-solid fa-circle-info" /> Notes</span><span className="ar">ملاحظات</span></div>
+            </div>
+            <div className="box-body">{form.notes || '—'}</div>
+          </div>
+          <div className="summary-box">
+            <div className="box-header">
+              <div className="bilingual-title"><span><i className="fa-solid fa-calculator" /> Financial Summary</span><span className="ar">الملخص المالي</span></div>
+            </div>
+            <div className="box-body">
+              <div className="summary-row"><span>Subtotal:</span><span>SAR {money(totals.subtotal)}</span></div>
+              <div className="summary-row"><span>Discount:</span><span>SAR {money(totals.discount)}</span></div>
+              <div className="summary-row"><span>Taxable Amount:</span><span>SAR {money(totals.taxable)}</span></div>
+              <div className="summary-row"><span>VAT:</span><span>SAR {money(totals.vat)}</span></div>
+              <div className="summary-row total"><span>Invoice Total:</span><span>SAR {money(totals.total)}</span></div>
+            </div>
           </div>
         </div>
-      </div>
 
-      <div className="piprint-signatures">
-        <div className="piprint-sig-block"><div className="piprint-sig-title">Prepared By</div><div className="piprint-sig-line">Signature &amp; Date</div></div>
-        <div className="piprint-sig-block"><div className="piprint-sig-title">Approved By</div><div className="piprint-sig-line">Signature &amp; Date</div></div>
-        <div className="piprint-sig-block"><div className="piprint-sig-title">Accounts</div><div className="piprint-sig-line">Signature &amp; Date</div></div>
-      </div>
+        <div className="signatures">
+          <div className="sig-block">
+            <div className="sig-title">Prepared By <span className="sig-ar">(أعدت بواسطة)</span></div>
+            <div className="sig-line">Signature &amp; Date</div>
+            <div className="sig-name">{preparedBy}</div>
+          </div>
+          <div className="sig-block">
+            <div className="sig-title">Approved By <span className="sig-ar">(تمت الموافقة بواسطة)</span></div>
+            <div className="sig-line">Signature &amp; Date</div>
+            <div className="sig-name">{form.approverName || '—'}</div>
+          </div>
+          <div className="sig-block">
+            <div className="sig-title">Accounts <span className="sig-ar">(الحسابات)</span></div>
+            <div className="sig-line">Signature &amp; Date</div>
+          </div>
+        </div>
 
-      <div className="piprint-footer">
-        <span>This purchase invoice is recorded against the referenced purchase order for payment processing.</span>
-        <span>Printed on: {new Date().toLocaleDateString('en-GB')}</span>
+        <div className="print-footer">
+          <span><i className="fa-solid fa-location-dot" style={{ marginRight: 4 }} />{company.address || '—'}</span>
+          <span>Printed on: {printDateToday()}</span>
+        </div>
       </div>
     </div>
 

@@ -1,9 +1,13 @@
 import { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import './CreditNotePage.css';
+import '../shared/printDocument.css';
 import Dropdown from '../components/Dropdown';
 import { loadCompanyHeader, loadApprovalRulesCache } from '../company/CompanyProfilePage';
 import { useCompany } from '../company/CompanyContext';
+import { useAuth } from '../auth/AuthProvider';
+import { resolvePreparedBy, printDateToday } from '../shared/printHelpers';
+import { buildZatcaQrDataUrl } from '../lib/zatcaQr';
 import { fetchSalesDocuments, upsertSalesDocument, deleteSalesDocument, type SalesDocRow } from '../lib/salesDocuments';
 import { nextDocumentNumber } from '../lib/numbering';
 
@@ -301,6 +305,9 @@ export default function CreditNotePage() {
   const [warehouses, setWarehouses] = useState<WarehouseRef[]>(loadWarehouseRefs);
   const [approverNames, setApproverNames] = useState<string[]>(loadApproverNames);
   const [company] = useState(() => loadCompanyHeader());
+  const { session } = useAuth();
+  const preparedBy = resolvePreparedBy(session?.user?.email);
+  const [zatcaQrUrl, setZatcaQrUrl] = useState('');
   const [view, setView] = useState<'list' | 'form'>('list');
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState<CreditNote>(() => blankCN([]));
@@ -469,6 +476,18 @@ export default function CreditNotePage() {
   });
 
   const totals = cnTotals(form.lines);
+
+  useEffect(() => {
+    let cancelled = false;
+    buildZatcaQrDataUrl({
+      sellerName: company.nameEn || '',
+      vatNumber: company.vat || '',
+      timestamp: form.cnDate ? `${form.cnDate}T00:00:00+03:00` : new Date().toISOString(),
+      totalWithVat: totals.total.toFixed(2),
+      vatTotal: totals.vat.toFixed(2),
+    }).then(url => { if (!cancelled) setZatcaQrUrl(url); }).catch(() => { if (!cancelled) setZatcaQrUrl(''); });
+    return () => { cancelled = true; };
+  }, [company.nameEn, company.vat, form.cnDate, totals.total, totals.vat]);
 
   /* ── List view ── */
   if (view === 'list') {
@@ -779,113 +798,163 @@ export default function CreditNotePage() {
     </div>
 
     {/* ── Print view — shown only when printing (see @media print), built from the live form ── */}
-    <div className="cnprint-page">
-      <div className="cnprint-header">
-        <div className="cnprint-company">
-          <h1>{company.nameEn || 'Your Company Name'}</h1>
-          {company.address && <p>{company.address}</p>}
-          <p>{[company.phone && `Phone: ${company.phone}`, company.email && `Email: ${company.email}`].filter(Boolean).join(' | ')}</p>
-          {company.vat && <p className="cnprint-vat">VAT No: {company.vat}</p>}
-        </div>
-        <div className="cnprint-doctitle">
-          <h2>Credit Note</h2>
-          <div className="cnprint-ponumber">{form.cnNumber}</div>
-          <div className="cnprint-status-badge">{form.status.toUpperCase()}</div>
-        </div>
-      </div>
-
-      <div className="cnprint-info-grid">
-        <div className="cnprint-info-box cnprint-supplier-box">
-          <div className="cnprint-box-header"><i className="fa-solid fa-user" /> Customer Details</div>
-          <div className="cnprint-box-body">
-            <div className="cnprint-info-row"><span className="cnprint-label">Customer:</span><span className="cnprint-value">{form.customerName || '—'}</span></div>
-            <div className="cnprint-info-row"><span className="cnprint-label">VAT No:</span><span className="cnprint-value">{form.customerVat || '—'}</span></div>
-            <div className="cnprint-info-row"><span className="cnprint-label">Address:</span><span className="cnprint-value">{form.customerAddress || '—'}</span></div>
-            <div className="cnprint-info-row"><span className="cnprint-label">Contact:</span><span className="cnprint-value">{form.customerContact || '—'}</span></div>
+    <div className="print-doc">
+      <div className="page">
+        <div className="header-top">
+          <div className="company-info-block">
+            <div className="company-name-lang">
+              <span>{company.nameEn || 'Your Company Name'}</span>
+              {company.nameAr && <div className="divider" />}
+              {company.nameAr && <span className="ar">{company.nameAr}</span>}
+            </div>
+            <div className="reg-badges">
+              {company.cr && <div className="reg-badge">CR {company.cr}</div>}
+              {company.cr && company.vat && <span className="reg-dot">·</span>}
+              {company.vat && <div className="reg-badge">VAT {company.vat}</div>}
+            </div>
+            <div className="company-address">
+              {[company.phone && `Phone: ${company.phone}`, company.email && `Email: ${company.email}`].filter(Boolean).join(' | ')}
+            </div>
+          </div>
+          <div className="company-logo-box">
+            {company.logoUrl
+              ? <img src={company.logoUrl} alt="Company logo" className="company-logo-img" />
+              : <div className="company-name-fallback">{company.nameEn || 'Your Company'}</div>}
           </div>
         </div>
 
-        <div className="cnprint-info-box cnprint-poinfo-box">
-          <div className="cnprint-box-header"><i className="fa-solid fa-file-lines" /> Credit Note Information</div>
-          <div className="cnprint-box-body">
-            <div className="cnprint-info-row"><span className="cnprint-label">CN Number:</span><span className="cnprint-value">{form.cnNumber}</span></div>
-            <div className="cnprint-info-row"><span className="cnprint-label">CN Date:</span><span className="cnprint-value">{form.cnDate}</span></div>
-            <div className="cnprint-info-row"><span className="cnprint-label">Against Invoice:</span><span className="cnprint-value">{form.siNumber || '—'}</span></div>
+        <div className="header-divider" />
+
+        <div className="doc-title-center">
+          <span className="en-title">Credit Note</span>
+          <span className="title-sep">·</span>
+          <span className="ar-title">إشعار دائن</span>
+        </div>
+
+        <div className="info-grid">
+          <div className="info-box">
+            <div className="box-header">
+              <div className="bilingual-title"><span><i className="fa-solid fa-user-tie" /> Buyer / Customer Details</span><span className="ar">بيانات المشتري</span></div>
+            </div>
+            <div className="box-body">
+              <div className="info-row"><span className="label">Customer</span><span className="value">:  {form.customerName || '—'}</span></div>
+              <div className="info-row"><span className="label">Segment</span><span className="value">:  {form.customerSegment || '—'}</span></div>
+              <div className="info-row"><span className="label">VAT No</span><span className="value">:  {form.customerVat || '—'}</span></div>
+              <div className="info-row"><span className="label">Address</span><span className="value">:  {form.customerAddress || '—'}</span></div>
+              <div className="info-row"><span className="label">Contact</span><span className="value">:  {form.customerContact || '—'}</span></div>
+              <div className="info-row"><span className="label">Email</span><span className="value">:  {form.customerEmail || '—'}</span></div>
+            </div>
+          </div>
+
+          <div className="info-box">
+            <div className="box-header">
+              <div className="bilingual-title"><span><i className="fa-solid fa-file-invoice" /> Credit Note &amp; Ref</span><span className="ar">بيانات الإشعار</span></div>
+            </div>
+            <div className="box-body">
+              <div className="info-row"><span className="label">CN Number</span><span className="value">:  {form.cnNumber}</span></div>
+              <div className="info-row"><span className="label">CN Date</span><span className="value">:  {form.cnDate}</span></div>
+              <div className="info-row"><span className="label">Against Invoice</span><span className="value">:  {form.siNumber || '—'}</span></div>
+              <div className="info-divider" />
+              <div className="info-row"><span className="label">Reason</span><span className="value">:  {form.reason || '—'}</span></div>
+              <div className="info-row"><span className="label">Restock To</span><span className="value">:  {warehouseLabel(form.warehouseId)}</span></div>
+            </div>
           </div>
         </div>
 
-        <div className="cnprint-info-box cnprint-delivery-box">
-          <div className="cnprint-box-header"><i className="fa-solid fa-gear" /> Reason</div>
-          <div className="cnprint-box-body">
-            <div className="cnprint-info-row"><span className="cnprint-label">Reason:</span><span className="cnprint-value">{form.reason || '—'}</span></div>
-            <div className="cnprint-info-row"><span className="cnprint-label">Restock To:</span><span className="cnprint-value">{warehouseLabel(form.warehouseId)}</span></div>
-          </div>
-        </div>
-      </div>
-
-      <div className="cnprint-items-section">
-        <div className="cnprint-section-title"><i className="fa-solid fa-box" /> Items Credited</div>
-        <table className="cnprint-table">
-          <colgroup>
-            <col style={{ width: '4%' }} /><col style={{ width: '10%' }} /><col style={{ width: '30%' }} />
-            <col style={{ width: '8%' }} /><col style={{ width: '10%' }} /><col style={{ width: '12%' }} />
-            <col style={{ width: '13%' }} /><col style={{ width: '13%' }} />
-          </colgroup>
-          <thead>
-            <tr>
-              <th className="cnprint-center">#</th>
-              <th>Code</th>
-              <th>Description</th>
-              <th className="cnprint-center">Unit</th>
-              <th className="cnprint-num">Invoiced</th>
-              <th className="cnprint-num">Prev. Credited</th>
-              <th className="cnprint-num">Credit Qty</th>
-              <th className="cnprint-num">Total</th>
-            </tr>
-          </thead>
-          <tbody>
-            {form.lines.map((l, idx) => (
-              <tr key={l.id}>
-                <td className="cnprint-center">{idx + 1}</td>
-                <td>{l.code || '—'}</td>
-                <td className="cnprint-desc">{l.description}</td>
-                <td className="cnprint-center">{l.unit || '—'}</td>
-                <td className="cnprint-num">{l.invoicedQty}</td>
-                <td className="cnprint-num">{l.previouslyCredited}</td>
-                <td className="cnprint-num">{l.qty}</td>
-                <td className="cnprint-num cnprint-strong">{money(lineTotal(l))}</td>
+        <div className="items-section">
+          <table>
+            <colgroup>
+              <col style={{ width: '4%' }} /><col style={{ width: '10%' }} /><col style={{ width: '30%' }} />
+              <col style={{ width: '8%' }} /><col style={{ width: '10%' }} /><col style={{ width: '12%' }} />
+              <col style={{ width: '13%' }} /><col style={{ width: '13%' }} />
+            </colgroup>
+            <thead>
+              <tr>
+                <th className="center">#</th>
+                <th>Code</th>
+                <th>Description</th>
+                <th className="center">Unit</th>
+                <th className="num">Invoiced</th>
+                <th className="num">Prev. Credited</th>
+                <th className="num">Credit Qty</th>
+                <th className="num">Total</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      <div className="cnprint-bottom-grid">
-        <div className="cnprint-notes-box">
-          <div className="cnprint-box-header"><i className="fa-solid fa-circle-info" /> Notes</div>
-          <div className="cnprint-box-body">{form.notes || '—'}</div>
+            </thead>
+            <tbody>
+              {form.lines.map((l, idx) => (
+                <tr key={l.id}>
+                  <td className="center">{idx + 1}</td>
+                  <td className="center">{l.code || '—'}</td>
+                  <td className="desc">{l.description}</td>
+                  <td className="center">{l.unit || '—'}</td>
+                  <td className="num">{l.invoicedQty}</td>
+                  <td className="num">{l.previouslyCredited}</td>
+                  <td className="num">{l.qty}</td>
+                  <td className="num" style={{ fontWeight: 600 }}>{money(lineTotal(l))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
-        <div className="cnprint-summary-box">
-          <div className="cnprint-box-header"><i className="fa-solid fa-calculator" /> Financial Summary</div>
-          <div className="cnprint-box-body">
-            <div className="cnprint-summary-row"><span>Subtotal:</span><span>SAR {money(totals.subtotal)}</span></div>
-            <div className="cnprint-summary-row"><span>Discount:</span><span>SAR {money(totals.discount)}</span></div>
-            <div className="cnprint-summary-row"><span>Taxable Amount:</span><span>SAR {money(totals.taxable)}</span></div>
-            <div className="cnprint-summary-row"><span>VAT:</span><span>SAR {money(totals.vat)}</span></div>
-            <div className="cnprint-summary-row cnprint-total"><span>Total Credit:</span><span>SAR {money(totals.total)}</span></div>
+
+        <div className="bottom-grid">
+          <div className="notes-zatca-row">
+            <div className="notes-box">
+              <div className="box-header">
+                <div className="bilingual-title"><span><i className="fa-solid fa-circle-info" /> Notes</span><span className="ar">ملاحظات</span></div>
+              </div>
+              <div className="box-body">{form.notes || '—'}</div>
+            </div>
+
+            <div className="zatca-badge-card" title="ZATCA E-Invoicing Compliant QR Badge">
+              <div className="zatca-badge-header">
+                <span>ZATCA QR</span>
+                <span className="ar">فاتورة إلكترونية</span>
+              </div>
+              <div className="zatca-badge-body">
+                {zatcaQrUrl
+                  ? <img src={zatcaQrUrl} alt="ZATCA QR" className="zatca-qr-img" />
+                  : <div className="zatca-qr-img" />}
+                <span className="zatca-status-pill"><i className="fa-solid fa-check-circle" /> KSA E-Invoice</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="summary-box">
+            <div className="box-header">
+              <div className="bilingual-title"><span><i className="fa-solid fa-calculator" /> Financial Summary</span><span className="ar">الملخص المالي</span></div>
+            </div>
+            <div className="box-body">
+              <div className="summary-row"><span>Subtotal:</span><span>SAR {money(totals.subtotal)}</span></div>
+              <div className="summary-row"><span>Discount:</span><span>SAR {money(totals.discount)}</span></div>
+              <div className="summary-row"><span>Taxable Amount:</span><span>SAR {money(totals.taxable)}</span></div>
+              <div className="summary-row"><span>VAT:</span><span>SAR {money(totals.vat)}</span></div>
+              <div className="summary-row total"><span>Total Credit:</span><span>SAR {money(totals.total)}</span></div>
+            </div>
           </div>
         </div>
-      </div>
 
-      <div className="cnprint-signatures">
-        <div className="cnprint-sig-block"><div className="cnprint-sig-title">Prepared By</div><div className="cnprint-sig-line">Signature &amp; Date</div></div>
-        <div className="cnprint-sig-block"><div className="cnprint-sig-title">Approved By</div><div className="cnprint-sig-line">Signature &amp; Date</div></div>
-        <div className="cnprint-sig-block"><div className="cnprint-sig-title">Accounts</div><div className="cnprint-sig-line">Signature &amp; Date</div></div>
-      </div>
+        <div className="signatures">
+          <div className="sig-block">
+            <div className="sig-title">Prepared By <span className="sig-ar">(أعدت بواسطة)</span></div>
+            <div className="sig-line">Signature &amp; Date</div>
+            <div className="sig-name">{preparedBy}</div>
+          </div>
+          <div className="sig-block">
+            <div className="sig-title">Approved By <span className="sig-ar">(تمت الموافقة بواسطة)</span></div>
+            <div className="sig-line">Signature &amp; Date</div>
+            <div className="sig-name">{form.approverName || '—'}</div>
+          </div>
+          <div className="sig-block">
+            <div className="sig-title">Accounts <span className="sig-ar">(الحسابات)</span></div>
+            <div className="sig-line">Signature &amp; Date</div>
+          </div>
+        </div>
 
-      <div className="cnprint-footer">
-        <span>This credit note is recorded against the referenced sales invoice.</span>
-        <span>Printed on: {new Date().toLocaleDateString('en-GB')}</span>
+        <div className="print-footer">
+          <span><i className="fa-solid fa-location-dot" style={{ marginRight: 4 }} />{company.address || '—'}</span>
+          <span>Printed on: {printDateToday()}</span>
+        </div>
       </div>
     </div>
 

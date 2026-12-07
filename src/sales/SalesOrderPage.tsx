@@ -1,11 +1,13 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import './SalesOrderPage.css';
+import '../shared/printDocument.css';
 import Dropdown from '../components/Dropdown';
 import SearchableDropdown from '../components/SearchableDropdown';
 import { loadCompanyHeader, loadApprovalRulesCache } from '../company/CompanyProfilePage';
 import { useCompany } from '../company/CompanyContext';
 import { useAuth } from '../auth/AuthProvider';
+import { resolvePreparedBy, printDateToday } from '../shared/printHelpers';
 import { fetchSalesDocuments, upsertSalesDocument, deleteSalesDocument, type SalesDocRow } from '../lib/salesDocuments';
 import { nextDocumentNumber } from '../lib/numbering';
 import { fetchUserProfile } from '../lib/userProfiles';
@@ -378,6 +380,7 @@ export default function SalesOrderPage() {
     : customers;
   const [approverNames, setApproverNames] = useState<string[]>(loadApproverNames);
   const [company] = useState(() => loadCompanyHeader());
+  const preparedBy = resolvePreparedBy(session?.user?.email);
   const [view, setView] = useState<'list' | 'form'>('list');
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState<SalesOrder>(() => blankSO([]));
@@ -1042,122 +1045,154 @@ export default function SalesOrderPage() {
     </div>
 
     {/* ── Print view — shown only when printing (see @media print), built from the live form ── */}
-    <div className="soprint-page">
-      <div className="soprint-header">
-        <div className="soprint-company">
-          <h1>{company.nameEn || 'Your Company Name'}</h1>
-          {company.address && <p>{company.address}</p>}
-          <p>{[company.phone && `Phone: ${company.phone}`, company.email && `Email: ${company.email}`].filter(Boolean).join(' | ')}</p>
-          {company.vat && <p className="soprint-vat">VAT No: {company.vat}</p>}
-        </div>
-        <div className="soprint-doctitle">
-          <h2>Sales Order</h2>
-          <div className="soprint-sonumber">{form.soNumber}</div>
-          <div className="soprint-status-badge">{form.status.toUpperCase()}</div>
-        </div>
-      </div>
-
-      <div className="soprint-info-grid">
-        <div className="soprint-info-box soprint-customer-box">
-          <div className="soprint-box-header"><i className="fa-solid fa-user" /> Customer Details</div>
-          <div className="soprint-box-body">
-            <div className="soprint-info-row"><span className="soprint-label">Customer:</span><span className="soprint-value">{form.customerName || '—'}</span></div>
-            <div className="soprint-info-row"><span className="soprint-label">Segment:</span><span className="soprint-value">{form.customerSegment || '—'}</span></div>
-            <div className="soprint-info-row"><span className="soprint-label">VAT No:</span><span className="soprint-value">{form.customerVat || '—'}</span></div>
-            <div className="soprint-info-row"><span className="soprint-label">Address:</span><span className="soprint-value">{form.customerAddress || '—'}</span></div>
-            <div className="soprint-info-row"><span className="soprint-label">Contact:</span><span className="soprint-value">{form.customerContact || '—'}</span></div>
-            <div className="soprint-info-row"><span className="soprint-label">Email:</span><span className="soprint-value">{form.customerEmail || '—'}</span></div>
+    <div className="print-doc">
+      <div className="page">
+        <div className="header-top">
+          <div className="company-info-block">
+            <div className="company-name-lang">
+              <span>{company.nameEn || 'Your Company Name'}</span>
+              {company.nameAr && <div className="divider" />}
+              {company.nameAr && <span className="ar">{company.nameAr}</span>}
+            </div>
+            <div className="reg-badges">
+              {company.cr && <div className="reg-badge">CR {company.cr}</div>}
+              {company.cr && company.vat && <span className="reg-dot">·</span>}
+              {company.vat && <div className="reg-badge">VAT {company.vat}</div>}
+            </div>
+            <div className="company-address">
+              {[company.phone && `Phone: ${company.phone}`, company.email && `Email: ${company.email}`].filter(Boolean).join(' | ')}
+            </div>
+          </div>
+          <div className="company-logo-box">
+            {company.logoUrl
+              ? <img src={company.logoUrl} alt="Company logo" className="company-logo-img" />
+              : <div className="company-name-fallback">{company.nameEn || 'Your Company'}</div>}
           </div>
         </div>
 
-        <div className="soprint-info-box soprint-soinfo-box">
-          <div className="soprint-box-header"><i className="fa-solid fa-file-lines" /> SO Information</div>
-          <div className="soprint-box-body">
-            <div className="soprint-info-row"><span className="soprint-label">SO Number:</span><span className="soprint-value">{form.soNumber}</span></div>
-            <div className="soprint-info-row"><span className="soprint-label">SO Date:</span><span className="soprint-value">{form.soDate}</span></div>
+        <div className="header-divider" />
+
+        <div className="doc-title-center">
+          <span className="en-title">Sales Order</span>
+          <span className="title-sep">·</span>
+          <span className="ar-title">أمر بيع</span>
+        </div>
+
+        <div className="info-grid">
+          <div className="info-box">
+            <div className="box-header">
+              <div className="bilingual-title"><span><i className="fa-solid fa-user" /> Customer Details</span><span className="ar">تفاصيل العميل</span></div>
+            </div>
+            <div className="box-body">
+              <div className="info-row"><span className="label">Customer</span><span className="value">:  {form.customerName || '—'}</span></div>
+              <div className="info-row"><span className="label">Segment</span><span className="value">:  {form.customerSegment || '—'}</span></div>
+              <div className="info-row"><span className="label">VAT No</span><span className="value">:  {form.customerVat || '—'}</span></div>
+              <div className="info-row"><span className="label">Address</span><span className="value">:  {form.customerAddress || '—'}</span></div>
+              <div className="info-row"><span className="label">Contact</span><span className="value">:  {form.customerContact || '—'}</span></div>
+              <div className="info-row"><span className="label">Email</span><span className="value">:  {form.customerEmail || '—'}</span></div>
+            </div>
+          </div>
+
+          <div className="info-box">
+            <div className="box-header">
+              <div className="bilingual-title"><span><i className="fa-solid fa-file-lines" /> SO &amp; Terms</span><span className="ar">بيانات الطلب</span></div>
+            </div>
+            <div className="box-body">
+              <div className="info-row"><span className="label">SO Number</span><span className="value">:  {form.soNumber}</span></div>
+              <div className="info-row"><span className="label">SO Date</span><span className="value">:  {form.soDate}</span></div>
+              <div className="info-divider" />
+              <div className="info-row"><span className="label">Ship From</span><span className="value">:  {warehouseLabel(form.warehouseId)}</span></div>
+              <div className="info-row"><span className="label">Payment Terms</span><span className="value">:  {form.paymentTerms || '—'}</span></div>
+              <div className="info-row"><span className="label">Currency</span><span className="value">:  {form.currency}</span></div>
+            </div>
           </div>
         </div>
 
-        <div className="soprint-info-box soprint-delivery-box">
-          <div className="soprint-box-header"><i className="fa-solid fa-gear" /> Delivery &amp; Terms</div>
-          <div className="soprint-box-body">
-            <div className="soprint-info-row"><span className="soprint-label">Ship From:</span><span className="soprint-value">{warehouseLabel(form.warehouseId)}</span></div>
-            <div className="soprint-info-row"><span className="soprint-label">Payment Terms:</span><span className="soprint-value">{form.paymentTerms || '—'}</span></div>
-            <div className="soprint-info-row"><span className="soprint-label">Currency:</span><span className="soprint-value">{form.currency}</span></div>
-          </div>
-        </div>
-      </div>
-
-      <div className="soprint-items-section">
-        <div className="soprint-section-title"><i className="fa-solid fa-box" /> Order Items</div>
-        <table className="soprint-table">
-          <colgroup>
-            <col style={{ width: '4%' }} /><col style={{ width: '10%' }} /><col style={{ width: '23%' }} />
-            <col style={{ width: '7%' }} /><col style={{ width: '7%' }} /><col style={{ width: '9%' }} />
-            <col style={{ width: '6%' }} /><col style={{ width: '9%' }} /><col style={{ width: '6%' }} />
-            <col style={{ width: '9%' }} /><col style={{ width: '10%' }} />
-          </colgroup>
-          <thead>
-            <tr>
-              <th className="soprint-center">#</th>
-              <th>Code</th>
-              <th>Description</th>
-              <th className="soprint-center">Unit</th>
-              <th className="soprint-num">Qty</th>
-              <th className="soprint-num">Price</th>
-              <th className="soprint-num">Disc%</th>
-              <th className="soprint-num">Taxable</th>
-              <th className="soprint-center">VAT%</th>
-              <th className="soprint-num">VAT Amt</th>
-              <th className="soprint-num">Total</th>
-            </tr>
-          </thead>
-          <tbody>
-            {form.lines.filter(l => l.description.trim()).map((l, idx) => (
-              <tr key={l.id}>
-                <td className="soprint-center">{idx + 1}</td>
-                <td>{l.code || '—'}</td>
-                <td className="soprint-desc">{l.description}</td>
-                <td className="soprint-center">{l.unit || '—'}</td>
-                <td className="soprint-num">{l.qty}</td>
-                <td className="soprint-num">{money(l.price)}</td>
-                <td className="soprint-num">{l.discPct}</td>
-                <td className="soprint-num">{money(lineTaxable(l))}</td>
-                <td className="soprint-center">{l.itemId ? `${l.vatPct}%` : ''}</td>
-                <td className="soprint-num">{money(lineVatAmt(l))}</td>
-                <td className="soprint-num soprint-strong">{money(lineTotal(l))}</td>
+        <div className="items-section">
+          <table>
+            <colgroup>
+              <col style={{ width: '4%' }} /><col style={{ width: '10%' }} /><col style={{ width: '23%' }} />
+              <col style={{ width: '7%' }} /><col style={{ width: '7%' }} /><col style={{ width: '9%' }} />
+              <col style={{ width: '6%' }} /><col style={{ width: '9%' }} /><col style={{ width: '6%' }} />
+              <col style={{ width: '9%' }} /><col style={{ width: '10%' }} />
+            </colgroup>
+            <thead>
+              <tr>
+                <th className="center">#</th>
+                <th>Code</th>
+                <th>Description</th>
+                <th className="center">Unit</th>
+                <th className="num">Qty</th>
+                <th className="num">Price</th>
+                <th className="num">Disc%</th>
+                <th className="num">Taxable</th>
+                <th className="center">VAT%</th>
+                <th className="num">VAT Amt</th>
+                <th className="num">Total</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      <div className="soprint-bottom-grid">
-        <div className="soprint-notes-box">
-          <div className="soprint-box-header"><i className="fa-solid fa-circle-info" /> Notes / Instructions</div>
-          <div className="soprint-box-body">{form.notes || '—'}</div>
+            </thead>
+            <tbody>
+              {form.lines.filter(l => l.description.trim()).map((l, idx) => (
+                <tr key={l.id}>
+                  <td className="center">{idx + 1}</td>
+                  <td className="center">{l.code || '—'}</td>
+                  <td className="desc">{l.description}</td>
+                  <td className="center">{l.unit || '—'}</td>
+                  <td className="num">{l.qty}</td>
+                  <td className="num">{money(l.price)}</td>
+                  <td className="num">{l.discPct}</td>
+                  <td className="num">{money(lineTaxable(l))}</td>
+                  <td className="center">{l.itemId ? `${l.vatPct}%` : ''}</td>
+                  <td className="num">{money(lineVatAmt(l))}</td>
+                  <td className="num" style={{ fontWeight: 600 }}>{money(lineTotal(l))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
-        <div className="soprint-summary-box">
-          <div className="soprint-box-header"><i className="fa-solid fa-calculator" /> Financial Summary</div>
-          <div className="soprint-box-body">
-            <div className="soprint-summary-row"><span>Subtotal:</span><span>{form.currency} {money(totals.subtotal)}</span></div>
-            <div className="soprint-summary-row"><span>Discount:</span><span>{form.currency} {money(totals.discount)}</span></div>
-            <div className="soprint-summary-row"><span>Taxable Amount:</span><span>{form.currency} {money(totals.taxable)}</span></div>
-            <div className="soprint-summary-row"><span>VAT:</span><span>{form.currency} {money(totals.vat)}</span></div>
-            <div className="soprint-summary-row soprint-total"><span>SO Total:</span><span>{form.currency} {money(totals.total)}</span></div>
+
+        <div className="bottom-grid">
+          <div className="notes-box">
+            <div className="box-header">
+              <div className="bilingual-title"><span><i className="fa-solid fa-circle-info" /> Notes / Instructions</span><span className="ar">ملاحظات</span></div>
+            </div>
+            <div className="box-body">{form.notes || '—'}</div>
+          </div>
+          <div className="summary-box">
+            <div className="box-header">
+              <div className="bilingual-title"><span><i className="fa-solid fa-calculator" /> Financial Summary</span><span className="ar">الملخص المالي</span></div>
+            </div>
+            <div className="box-body">
+              <div className="summary-row"><span>Subtotal:</span><span>{form.currency} {money(totals.subtotal)}</span></div>
+              <div className="summary-row"><span>Discount:</span><span>{form.currency} {money(totals.discount)}</span></div>
+              <div className="summary-row"><span>Taxable Amount:</span><span>{form.currency} {money(totals.taxable)}</span></div>
+              <div className="summary-row"><span>VAT:</span><span>{form.currency} {money(totals.vat)}</span></div>
+              <div className="summary-row total"><span>SO Total:</span><span>{form.currency} {money(totals.total)}</span></div>
+            </div>
           </div>
         </div>
-      </div>
 
-      <div className="soprint-signatures">
-        <div className="soprint-sig-block"><div className="soprint-sig-title">Prepared By</div><div className="soprint-sig-line">Signature &amp; Date</div></div>
-        <div className="soprint-sig-block"><div className="soprint-sig-title">Approved By</div><div className="soprint-sig-line">Signature &amp; Date</div></div>
-        <div className="soprint-sig-block"><div className="soprint-sig-title">Customer Acknowledgement</div><div className="soprint-sig-line">Signature &amp; Date</div></div>
-      </div>
+        <div className="signatures">
+          <div className="sig-block">
+            <div className="sig-title">Prepared By <span className="sig-ar">(أعدت بواسطة)</span></div>
+            <div className="sig-line">Signature &amp; Date</div>
+            <div className="sig-name">{preparedBy}</div>
+          </div>
+          <div className="sig-block">
+            <div className="sig-title">Approved By <span className="sig-ar">(تمت الموافقة بواسطة)</span></div>
+            <div className="sig-line">Signature &amp; Date</div>
+            <div className="sig-name">{form.approverName || '—'}</div>
+          </div>
+          <div className="sig-block">
+            <div className="sig-title">Customer Acknowledgement <span className="sig-ar">(إقرار العميل)</span></div>
+            <div className="sig-line">Signature &amp; Date</div>
+          </div>
+        </div>
 
-      <div className="soprint-footer">
-        <span>This sales order is subject to the terms and conditions agreed with the customer.</span>
-        <span>Printed on: {new Date().toLocaleDateString('en-GB')}</span>
+        <div className="print-footer">
+          <span><i className="fa-solid fa-location-dot" style={{ marginRight: 4 }} />{company.address || '—'}</span>
+          <span>Printed on: {printDateToday()}</span>
+        </div>
       </div>
     </div>
 

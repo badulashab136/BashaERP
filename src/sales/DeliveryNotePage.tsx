@@ -1,11 +1,13 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import './DeliveryNotePage.css';
+import '../shared/printDocument.css';
 import Dropdown from '../components/Dropdown';
 import SearchableDropdown from '../components/SearchableDropdown';
 import { loadCompanyHeader, loadApprovalRulesCache } from '../company/CompanyProfilePage';
 import { useCompany } from '../company/CompanyContext';
 import { useAuth } from '../auth/AuthProvider';
+import { resolvePreparedBy, printDateToday } from '../shared/printHelpers';
 import { fetchUserProfile } from '../lib/userProfiles';
 import { loadEmployees, type Employee } from '../orgchart/OrgChartPage';
 import ItemHistoryPopup from '../components/ItemHistoryPopup';
@@ -333,6 +335,7 @@ export default function DeliveryNotePage() {
   const [warehouses, setWarehouses] = useState<WarehouseRef[]>(loadWarehouseRefs);
   const [approverNames, setApproverNames] = useState<string[]>(loadApproverNames);
   const [company] = useState(() => loadCompanyHeader());
+  const preparedBy = resolvePreparedBy(session?.user?.email);
   const [view, setView] = useState<'list' | 'form'>('list');
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState<DeliveryNote>(() => blankDN([]));
@@ -1093,111 +1096,143 @@ export default function DeliveryNotePage() {
     </div>
 
     {/* ── Print view — shown only when printing (see @media print), built from the live form ── */}
-    <div className="dnprint-page">
-      <div className="dnprint-header">
-        <div className="dnprint-company">
-          <h1>{company.nameEn || 'Your Company Name'}</h1>
-          {company.address && <p>{company.address}</p>}
-          <p>{[company.phone && `Phone: ${company.phone}`, company.email && `Email: ${company.email}`].filter(Boolean).join(' | ')}</p>
-          {company.vat && <p className="dnprint-vat">VAT No: {company.vat}</p>}
-        </div>
-        <div className="dnprint-doctitle">
-          <h2>Delivery Note</h2>
-          <div className="dnprint-ponumber">{form.dnNumber}</div>
-          <div className="dnprint-status-badge">{form.status.toUpperCase()}</div>
-        </div>
-      </div>
-
-      <div className="dnprint-info-grid">
-        <div className="dnprint-info-box dnprint-supplier-box">
-          <div className="dnprint-box-header"><i className="fa-solid fa-user" /> Customer Details</div>
-          <div className="dnprint-box-body">
-            <div className="dnprint-info-row"><span className="dnprint-label">Customer:</span><span className="dnprint-value">{form.customerName || '—'}</span></div>
-            <div className="dnprint-info-row"><span className="dnprint-label">VAT No:</span><span className="dnprint-value">{form.customerVat || '—'}</span></div>
-            <div className="dnprint-info-row"><span className="dnprint-label">Address:</span><span className="dnprint-value">{form.customerAddress || '—'}</span></div>
-            <div className="dnprint-info-row"><span className="dnprint-label">Contact:</span><span className="dnprint-value">{form.customerContact || '—'}</span></div>
+    <div className="print-doc">
+      <div className="page">
+        <div className="header-top">
+          <div className="company-info-block">
+            <div className="company-name-lang">
+              <span>{company.nameEn || 'Your Company Name'}</span>
+              {company.nameAr && <div className="divider" />}
+              {company.nameAr && <span className="ar">{company.nameAr}</span>}
+            </div>
+            <div className="reg-badges">
+              {company.cr && <div className="reg-badge">CR {company.cr}</div>}
+              {company.cr && company.vat && <span className="reg-dot">·</span>}
+              {company.vat && <div className="reg-badge">VAT {company.vat}</div>}
+            </div>
+            <div className="company-address">
+              {[company.phone && `Phone: ${company.phone}`, company.email && `Email: ${company.email}`].filter(Boolean).join(' | ')}
+            </div>
+          </div>
+          <div className="company-logo-box">
+            {company.logoUrl
+              ? <img src={company.logoUrl} alt="Company logo" className="company-logo-img" />
+              : <div className="company-name-fallback">{company.nameEn || 'Your Company'}</div>}
           </div>
         </div>
 
-        <div className="dnprint-info-box dnprint-poinfo-box">
-          <div className="dnprint-box-header"><i className="fa-solid fa-file-lines" /> DN Information</div>
-          <div className="dnprint-box-body">
-            <div className="dnprint-info-row"><span className="dnprint-label">DN Number:</span><span className="dnprint-value">{form.dnNumber}</span></div>
-            <div className="dnprint-info-row"><span className="dnprint-label">DN Date:</span><span className="dnprint-value">{form.dnDate}</span></div>
-            <div className="dnprint-info-row"><span className="dnprint-label">Against SO:</span><span className="dnprint-value">{form.soNumber || '—'}</span></div>
+        <div className="header-divider" />
+
+        <div className="doc-title-center">
+          <span className="en-title">Delivery Note</span>
+          <span className="title-sep">·</span>
+          <span className="ar-title">إشعار تسليم</span>
+        </div>
+
+        <div className="info-grid">
+          <div className="info-box">
+            <div className="box-header">
+              <div className="bilingual-title"><span><i className="fa-solid fa-user" /> Customer Details</span><span className="ar">تفاصيل العميل</span></div>
+            </div>
+            <div className="box-body">
+              <div className="info-row"><span className="label">Customer</span><span className="value">:  {form.customerName || '—'}</span></div>
+              <div className="info-row"><span className="label">VAT No</span><span className="value">:  {form.customerVat || '—'}</span></div>
+              <div className="info-row"><span className="label">Address</span><span className="value">:  {form.customerAddress || '—'}</span></div>
+              <div className="info-row"><span className="label">Contact</span><span className="value">:  {form.customerContact || '—'}</span></div>
+            </div>
+          </div>
+
+          <div className="info-box">
+            <div className="box-header">
+              <div className="bilingual-title"><span><i className="fa-solid fa-file-lines" /> DN &amp; Dispatch Info</span><span className="ar">بيانات التسليم</span></div>
+            </div>
+            <div className="box-body">
+              <div className="info-row"><span className="label">DN Number</span><span className="value">:  {form.dnNumber}</span></div>
+              <div className="info-row"><span className="label">DN Date</span><span className="value">:  {form.dnDate}</span></div>
+              <div className="info-row"><span className="label">Against SO</span><span className="value">:  {form.soNumber || '—'}</span></div>
+              <div className="info-divider" />
+              <div className="info-row"><span className="label">Delivered From</span><span className="value">:  {warehouseLabel(form.warehouseId)}</span></div>
+              <div className="info-row"><span className="label">Delivered By</span><span className="value">:  {form.deliveredBy || '—'}</span></div>
+            </div>
           </div>
         </div>
 
-        <div className="dnprint-info-box dnprint-delivery-box">
-          <div className="dnprint-box-header"><i className="fa-solid fa-gear" /> Delivery</div>
-          <div className="dnprint-box-body">
-            <div className="dnprint-info-row"><span className="dnprint-label">Delivered From:</span><span className="dnprint-value">{warehouseLabel(form.warehouseId)}</span></div>
-            <div className="dnprint-info-row"><span className="dnprint-label">Delivered By:</span><span className="dnprint-value">{form.deliveredBy || '—'}</span></div>
-          </div>
-        </div>
-      </div>
-
-      <div className="dnprint-items-section">
-        <div className="dnprint-section-title"><i className="fa-solid fa-box" /> Items Delivered</div>
-        <table className="dnprint-table">
-          <colgroup>
-            <col style={{ width: '4%' }} /><col style={{ width: '10%' }} /><col style={{ width: '27%' }} />
-            <col style={{ width: '7%' }} /><col style={{ width: '10%' }} /><col style={{ width: '12%' }} />
-            <col style={{ width: '10%' }} /><col style={{ width: '9%' }} /><col style={{ width: '11%' }} />
-          </colgroup>
-          <thead>
-            <tr>
-              <th className="dnprint-center">#</th>
-              <th>Code</th>
-              <th>Description</th>
-              <th className="dnprint-center">Unit</th>
-              <th className="dnprint-num">Ordered</th>
-              <th className="dnprint-num">Prev. Delivered</th>
-              <th className="dnprint-num">Delivered</th>
-              <th className="dnprint-num">Value</th>
-              <th>Remarks</th>
-            </tr>
-          </thead>
-          <tbody>
-            {form.lines.map((l, idx) => (
-              <tr key={l.id}>
-                <td className="dnprint-center">{idx + 1}</td>
-                <td>{l.code || '—'}</td>
-                <td className="dnprint-desc">{l.description}</td>
-                <td className="dnprint-center">{l.unit || '—'}</td>
-                <td className="dnprint-num">{l.orderedQty}</td>
-                <td className="dnprint-num">{l.previouslyDelivered}</td>
-                <td className="dnprint-num">{l.deliveredQty}</td>
-                <td className="dnprint-num">{money(lineValue(l))}</td>
-                <td>{l.remarks || '—'}</td>
+        <div className="items-section">
+          <table>
+            <colgroup>
+              <col style={{ width: '4%' }} /><col style={{ width: '10%' }} /><col style={{ width: '27%' }} />
+              <col style={{ width: '7%' }} /><col style={{ width: '10%' }} /><col style={{ width: '12%' }} />
+              <col style={{ width: '10%' }} /><col style={{ width: '9%' }} /><col style={{ width: '11%' }} />
+            </colgroup>
+            <thead>
+              <tr>
+                <th className="center">#</th>
+                <th>Code</th>
+                <th>Description</th>
+                <th className="center">Unit</th>
+                <th className="num">Ordered</th>
+                <th className="num">Prev. Delivered</th>
+                <th className="num">Delivered</th>
+                <th className="num">Value</th>
+                <th>Remarks</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      <div className="dnprint-bottom-grid">
-        <div className="dnprint-notes-box">
-          <div className="dnprint-box-header"><i className="fa-solid fa-circle-info" /> Notes</div>
-          <div className="dnprint-box-body">{form.notes || '—'}</div>
+            </thead>
+            <tbody>
+              {form.lines.map((l, idx) => (
+                <tr key={l.id}>
+                  <td className="center">{idx + 1}</td>
+                  <td className="center">{l.code || '—'}</td>
+                  <td className="desc">{l.description}</td>
+                  <td className="center">{l.unit || '—'}</td>
+                  <td className="num">{l.orderedQty}</td>
+                  <td className="num">{l.previouslyDelivered}</td>
+                  <td className="num">{l.deliveredQty}</td>
+                  <td className="num">{money(lineValue(l))}</td>
+                  <td className="desc">{l.remarks || '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
-        <div className="dnprint-summary-box">
-          <div className="dnprint-box-header"><i className="fa-solid fa-calculator" /> Delivery Summary</div>
-          <div className="dnprint-box-body">
-            <div className="dnprint-summary-row dnprint-total"><span>Total Delivered Value:</span><span>{money(totalValue)}</span></div>
+
+        <div className="bottom-grid">
+          <div className="notes-box">
+            <div className="box-header">
+              <div className="bilingual-title"><span><i className="fa-solid fa-circle-info" /> Notes</span><span className="ar">ملاحظات</span></div>
+            </div>
+            <div className="box-body">{form.notes || '—'}</div>
+          </div>
+          <div className="summary-box">
+            <div className="box-header">
+              <div className="bilingual-title"><span><i className="fa-solid fa-calculator" /> Delivery Summary</span><span className="ar">ملخص التسليم</span></div>
+            </div>
+            <div className="box-body">
+              <div className="summary-row total"><span>Total Delivered Value:</span><span>{money(totalValue)}</span></div>
+            </div>
           </div>
         </div>
-      </div>
 
-      <div className="dnprint-signatures">
-        <div className="dnprint-sig-block"><div className="dnprint-sig-title">Prepared By</div><div className="dnprint-sig-line">Signature &amp; Date</div></div>
-        <div className="dnprint-sig-block"><div className="dnprint-sig-title">Dispatched By</div><div className="dnprint-sig-line">Signature &amp; Date</div></div>
-        <div className="dnprint-sig-block"><div className="dnprint-sig-title">Customer Acknowledgement</div><div className="dnprint-sig-line">Signature &amp; Date</div></div>
-      </div>
+        <div className="signatures">
+          <div className="sig-block">
+            <div className="sig-title">Prepared By <span className="sig-ar">(أعدت بواسطة)</span></div>
+            <div className="sig-line">Signature &amp; Date</div>
+            <div className="sig-name">{preparedBy}</div>
+          </div>
+          <div className="sig-block">
+            <div className="sig-title">Dispatched By <span className="sig-ar">(تم الشحن بواسطة)</span></div>
+            <div className="sig-line">Signature &amp; Date</div>
+            <div className="sig-name">{form.approverName || '—'}</div>
+          </div>
+          <div className="sig-block">
+            <div className="sig-title">Customer Stamp &amp; Signature <span className="sig-ar">(ختم وتوقيع العميل)</span></div>
+            <div className="sig-line">Signature &amp; Date</div>
+          </div>
+        </div>
 
-      <div className="dnprint-footer">
-        <span>This delivery note confirms the goods listed above were dispatched against the referenced sales order.</span>
-        <span>Printed on: {new Date().toLocaleDateString('en-GB')}</span>
+        <div className="print-footer">
+          <span><i className="fa-solid fa-location-dot" style={{ marginRight: 4 }} />{company.address || '—'}</span>
+          <span>Printed on: {printDateToday()}</span>
+        </div>
       </div>
     </div>
 

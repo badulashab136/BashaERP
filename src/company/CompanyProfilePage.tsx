@@ -50,7 +50,7 @@ interface StatDoc {
 type TabKey = 1 | 2 | 3 | 4 | 5 | 6;
 
 /* ─── Employee ─── */
-interface Employee {
+export interface Employee {
   id: string;
   nameEn: string;
   nameAr: string;
@@ -66,11 +66,16 @@ interface Employee {
 const EMP_STORAGE = 'ksa_erp_employees_v1';
 const COMPANY_HEADER_STORAGE = 'ksa_erp_company_header_v1';
 
-export interface CompanyHeader { nameEn: string; vat: string; cr: string; address: string; phone: string; email: string; }
+export interface CompanyHeader {
+  nameEn: string; vat: string; cr: string; address: string; phone: string; email: string;
+  /** Arabic company name and uploaded logo (data URL or storage URL) — added for the
+   *  bilingual A4 print template; both optional so older cached headers still parse. */
+  nameAr?: string; logoUrl?: string;
+}
 
-/** Small, synchronous cache of the company's header details (name/VAT/CR/address/phone/email),
- *  written whenever Company Profile is saved, so other modules (e.g. the PO print view) can
- *  read them instantly without an async Supabase round-trip. */
+/** Small, synchronous cache of the company's header details (name/VAT/CR/address/phone/email,
+ *  plus Arabic name/logo for print), written whenever Company Profile is saved, so other
+ *  modules (e.g. the PO print view) can read them instantly without an async Supabase round-trip. */
 export function mirrorCompanyHeaderToLocalStorage(h: CompanyHeader) {
   try { localStorage.setItem(COMPANY_HEADER_STORAGE, JSON.stringify(h)); } catch {}
 }
@@ -79,7 +84,7 @@ export function loadCompanyHeader(): CompanyHeader {
     const raw = localStorage.getItem(COMPANY_HEADER_STORAGE);
     if (raw) return JSON.parse(raw);
   } catch {}
-  return { nameEn: '', vat: '', cr: '', address: '', phone: '', email: '' };
+  return { nameEn: '', vat: '', cr: '', address: '', phone: '', email: '', nameAr: '', logoUrl: '' };
 }
 
 const APPROVAL_RULES_STORAGE = 'ksa_erp_approval_rules_v1';
@@ -118,7 +123,7 @@ const DEPARTMENTS = [
   'Finance & Accounts','HR & Admin','IT & Systems','Operations',
 ];
 
-function loadEmployees(): Employee[] {
+export function loadEmployees(): Employee[] {
   try {
     const d = localStorage.getItem(EMP_STORAGE);
     if (d) return JSON.parse(d);
@@ -451,6 +456,7 @@ export default function CompanyProfilePage() {
           address: [co.building_no && `Bldg ${co.building_no}`, co.street_name, co.district, co.city, co.postal_code]
             .filter(Boolean).join(', '),
           phone: co.phone ?? '', email: co.email ?? '',
+          nameAr: co.name_ar ?? '', logoUrl: co.logo_url ?? '',
         });
 
         // load branches
@@ -881,6 +887,7 @@ export default function CompanyProfilePage() {
         nameEn: companyNameEn, vat: vatNumber, cr: crNumber,
         address: [buildingNo && `Bldg ${buildingNo}`, street, district, city, postalCode].filter(Boolean).join(', '),
         phone, email,
+        nameAr: companyNameAr, logoUrl,
       });
 
       showToast('Changes saved to Supabase ✓');

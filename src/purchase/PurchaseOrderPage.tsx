@@ -1,10 +1,13 @@
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import './PurchaseOrderPage.css';
+import '../shared/printDocument.css';
 import Dropdown from '../components/Dropdown';
 import SearchableDropdown from '../components/SearchableDropdown';
 import { loadCompanyHeader, loadApprovalRulesCache } from '../company/CompanyProfilePage';
 import { useCompany } from '../company/CompanyContext';
+import { useAuth } from '../auth/AuthProvider';
+import { resolvePreparedBy, printDateToday } from '../shared/printHelpers';
 import { fetchPurchaseDocuments, upsertPurchaseDocument, deletePurchaseDocument, type PurchaseDocRow } from '../lib/purchaseDocuments';
 import { nextDocumentNumber } from '../lib/numbering';
 import ItemHistoryPopup from '../components/ItemHistoryPopup';
@@ -384,6 +387,8 @@ interface Toast { id: number; msg: string; }
 export default function PurchaseOrderPage() {
   const { company: activeCompany } = useCompany();
   const companyId = activeCompany?.companyId ?? null;
+  const { session } = useAuth();
+  const preparedBy = resolvePreparedBy(session?.user?.email);
   const [orders, setOrders] = useState<PurchaseOrder[]>(loadPOs);
   const [items, setItems] = useState<StockItemRef[]>(loadStockItemRefs);
   const [warehouses, setWarehouses] = useState<WarehouseRef[]>(loadWarehouseRefs);
@@ -1116,131 +1121,163 @@ export default function PurchaseOrderPage() {
     </div>
 
     {/* ── Print view — shown only when printing (see @media print), built from the live form ── */}
-    <div className="poprint-page">
-      <div className="poprint-header">
-        <div className="poprint-company">
-          <h1>{company.nameEn || 'Your Company Name'}</h1>
-          {company.address && <p>{company.address}</p>}
-          <p>{[company.phone && `Phone: ${company.phone}`, company.email && `Email: ${company.email}`].filter(Boolean).join(' | ')}</p>
-          {company.vat && <p className="poprint-vat">VAT No: {company.vat}</p>}
-        </div>
-        <div className="poprint-doctitle">
-          <h2>Purchase Order</h2>
-          <div className="poprint-ponumber">{form.poNumber}</div>
-          <div className="poprint-status-badge">{form.status.toUpperCase()}</div>
-        </div>
-      </div>
-
-      <div className="poprint-info-grid">
-        <div className="poprint-info-box poprint-supplier-box">
-          <div className="poprint-box-header"><i className="fa-solid fa-truck" /> Supplier Details</div>
-          <div className="poprint-box-body">
-            <div className="poprint-info-row"><span className="poprint-label">Supplier:</span><span className="poprint-value">{form.supplierName || '—'}</span></div>
-            <div className="poprint-info-row"><span className="poprint-label">Group:</span><span className="poprint-value">{form.supplierGroup || '—'}</span></div>
-            <div className="poprint-info-row"><span className="poprint-label">VAT No:</span><span className="poprint-value">{form.supplierVat || '—'}</span></div>
-            <div className="poprint-info-row"><span className="poprint-label">Address:</span><span className="poprint-value">{form.supplierAddress || '—'}</span></div>
-            <div className="poprint-info-row"><span className="poprint-label">Contact:</span><span className="poprint-value">{form.supplierContact || '—'}</span></div>
-            <div className="poprint-info-row"><span className="poprint-label">Email:</span><span className="poprint-value">{form.supplierEmail || '—'}</span></div>
+    <div className="print-doc">
+      <div className="page">
+        <div className="header-top">
+          <div className="company-info-block">
+            <div className="company-name-lang">
+              <span>{company.nameEn || 'Your Company Name'}</span>
+              {company.nameAr && <div className="divider" />}
+              {company.nameAr && <span className="ar">{company.nameAr}</span>}
+            </div>
+            <div className="reg-badges">
+              {company.cr && <div className="reg-badge">CR {company.cr}</div>}
+              {company.cr && company.vat && <span className="reg-dot">·</span>}
+              {company.vat && <div className="reg-badge">VAT {company.vat}</div>}
+            </div>
+            <div className="company-address">
+              {[company.phone && `Phone: ${company.phone}`, company.email && `Email: ${company.email}`].filter(Boolean).join(' | ')}
+            </div>
+          </div>
+          <div className="company-logo-box">
+            {company.logoUrl
+              ? <img src={company.logoUrl} alt="Company logo" className="company-logo-img" />
+              : <div className="company-name-fallback">{company.nameEn || 'Your Company'}</div>}
           </div>
         </div>
 
-        <div className="poprint-info-box poprint-poinfo-box">
-          <div className="poprint-box-header"><i className="fa-solid fa-file-lines" /> PO Information</div>
-          <div className="poprint-box-body">
-            <div className="poprint-info-row"><span className="poprint-label">PO Number:</span><span className="poprint-value">{form.poNumber}</span></div>
-            <div className="poprint-info-row"><span className="poprint-label">PO Date:</span><span className="poprint-value">{form.poDate}</span></div>
+        <div className="header-divider" />
+
+        <div className="doc-title-center">
+          <span className="en-title">Purchase Order</span>
+          <span className="title-sep">·</span>
+          <span className="ar-title">أمر شراء</span>
+        </div>
+
+        <div className="info-grid">
+          <div className="info-box">
+            <div className="box-header">
+              <div className="bilingual-title"><span><i className="fa-solid fa-truck" /> Supplier Details</span><span className="ar">تفاصيل المورد</span></div>
+            </div>
+            <div className="box-body">
+              <div className="info-row"><span className="label">Supplier</span><span className="value">:  {form.supplierName || '—'}</span></div>
+              <div className="info-row"><span className="label">Group</span><span className="value">:  {form.supplierGroup || '—'}</span></div>
+              <div className="info-row"><span className="label">VAT No</span><span className="value">:  {form.supplierVat || '—'}</span></div>
+              <div className="info-row"><span className="label">Address</span><span className="value">:  {form.supplierAddress || '—'}</span></div>
+              <div className="info-row"><span className="label">Contact</span><span className="value">:  {form.supplierContact || '—'}</span></div>
+              <div className="info-row"><span className="label">Email</span><span className="value">:  {form.supplierEmail || '—'}</span></div>
+            </div>
+          </div>
+
+          <div className="info-box">
+            <div className="box-header">
+              <div className="bilingual-title"><span><i className="fa-solid fa-file-lines" /> PO &amp; Terms</span><span className="ar">بيانات أمر الشراء</span></div>
+            </div>
+            <div className="box-body">
+              <div className="info-row"><span className="label">PO Number</span><span className="value">:  {form.poNumber}</span></div>
+              <div className="info-row"><span className="label">PO Date</span><span className="value">:  {form.poDate}</span></div>
+              <div className="info-divider" />
+              <div className="info-row"><span className="label">Ship To</span><span className="value">:  {warehouseLabel(form.warehouseId)}</span></div>
+              <div className="info-row"><span className="label">Payment Terms</span><span className="value">:  {form.paymentTerms || '—'}</span></div>
+              <div className="info-row"><span className="label">Currency</span><span className="value">:  {form.currency}</span></div>
+              {form.currency !== 'SAR' && form.exchangeRate > 0 && (
+                <div className="info-row"><span className="label">Exchange Rate</span><span className="value">:  1 {form.currency} = SAR {form.exchangeRate}</span></div>
+              )}
+              {form.eta && (
+                <div className="info-row"><span className="label">Expected (ETA)</span><span className="value">:  {form.eta}</span></div>
+              )}
+            </div>
           </div>
         </div>
 
-        <div className="poprint-info-box poprint-delivery-box">
-          <div className="poprint-box-header"><i className="fa-solid fa-gear" /> Delivery &amp; Terms</div>
-          <div className="poprint-box-body">
-            <div className="poprint-info-row"><span className="poprint-label">Ship To:</span><span className="poprint-value">{warehouseLabel(form.warehouseId)}</span></div>
-            <div className="poprint-info-row"><span className="poprint-label">Payment Terms:</span><span className="poprint-value">{form.paymentTerms || '—'}</span></div>
-            <div className="poprint-info-row"><span className="poprint-label">Currency:</span><span className="poprint-value">{form.currency}</span></div>
-            {form.currency !== 'SAR' && form.exchangeRate > 0 && (
-              <div className="poprint-info-row"><span className="poprint-label">Exchange Rate:</span><span className="poprint-value">1 {form.currency} = SAR {form.exchangeRate}</span></div>
-            )}
-            {form.eta && (
-              <div className="poprint-info-row"><span className="poprint-label">Expected Delivery (ETA):</span><span className="poprint-value">{form.eta}</span></div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      <div className="poprint-items-section">
-        <div className="poprint-section-title"><i className="fa-solid fa-box" /> Order Items</div>
-        <table className="poprint-table">
-          <colgroup>
-            <col style={{ width: '4%' }} /><col style={{ width: '10%' }} /><col style={{ width: '23%' }} />
-            <col style={{ width: '7%' }} /><col style={{ width: '7%' }} /><col style={{ width: '9%' }} />
-            <col style={{ width: '6%' }} /><col style={{ width: '9%' }} /><col style={{ width: '6%' }} />
-            <col style={{ width: '9%' }} /><col style={{ width: '10%' }} />
-          </colgroup>
-          <thead>
-            <tr>
-              <th className="poprint-center">#</th>
-              <th>Code</th>
-              <th>Description</th>
-              <th className="poprint-center">Unit</th>
-              <th className="poprint-num">Qty</th>
-              <th className="poprint-num">Price</th>
-              <th className="poprint-num">Disc%</th>
-              <th className="poprint-num">Taxable</th>
-              <th className="poprint-center">VAT%</th>
-              <th className="poprint-num">VAT Amt</th>
-              <th className="poprint-num">Total</th>
-            </tr>
-          </thead>
-          <tbody>
-            {form.lines.filter(l => l.description.trim()).map((l, idx) => (
-              <tr key={l.id}>
-                <td className="poprint-center">{idx + 1}</td>
-                <td>{l.code || '—'}</td>
-                <td className="poprint-desc">{l.description}</td>
-                <td className="poprint-center">{l.unit || '—'}</td>
-                <td className="poprint-num">{l.qty}</td>
-                <td className="poprint-num">{money(l.price)}</td>
-                <td className="poprint-num">{l.discPct}</td>
-                <td className="poprint-num">{money(lineTaxable(l))}</td>
-                <td className="poprint-center">{l.itemId ? `${l.vatPct}%` : ''}</td>
-                <td className="poprint-num">{money(lineVatAmt(l))}</td>
-                <td className="poprint-num poprint-strong">{money(lineTotal(l))}</td>
+        <div className="items-section">
+          <table>
+            <colgroup>
+              <col style={{ width: '4%' }} /><col style={{ width: '10%' }} /><col style={{ width: '23%' }} />
+              <col style={{ width: '7%' }} /><col style={{ width: '7%' }} /><col style={{ width: '9%' }} />
+              <col style={{ width: '6%' }} /><col style={{ width: '9%' }} /><col style={{ width: '6%' }} />
+              <col style={{ width: '9%' }} /><col style={{ width: '10%' }} />
+            </colgroup>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Code</th>
+                <th>Description</th>
+                <th>Unit</th>
+                <th>Qty</th>
+                <th>Price</th>
+                <th>Disc%</th>
+                <th>Taxable</th>
+                <th>VAT%</th>
+                <th>VAT Amt</th>
+                <th>Total</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      <div className="poprint-bottom-grid">
-        <div className="poprint-notes-box">
-          <div className="poprint-box-header"><i className="fa-solid fa-circle-info" /> Notes / Instructions</div>
-          <div className="poprint-box-body">{form.notes || '—'}</div>
+            </thead>
+            <tbody>
+              {form.lines.filter(l => l.description.trim()).map((l, idx) => (
+                <tr key={l.id}>
+                  <td className="center">{idx + 1}</td>
+                  <td className="center">{l.code || '—'}</td>
+                  <td className="desc">{l.description}</td>
+                  <td className="center">{l.unit || '—'}</td>
+                  <td className="num">{l.qty}</td>
+                  <td className="num">{money(l.price)}</td>
+                  <td className="num">{l.discPct}</td>
+                  <td className="num">{money(lineTaxable(l))}</td>
+                  <td className="center">{l.itemId ? `${l.vatPct}%` : ''}</td>
+                  <td className="num">{money(lineVatAmt(l))}</td>
+                  <td className="num" style={{ fontWeight: 600 }}>{money(lineTotal(l))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
-        <div className="poprint-summary-box">
-          <div className="poprint-box-header"><i className="fa-solid fa-calculator" /> Financial Summary</div>
-          <div className="poprint-box-body">
-            <div className="poprint-summary-row"><span>Subtotal:</span><span>{form.currency} {money(totals.subtotal)}</span></div>
-            <div className="poprint-summary-row"><span>Discount:</span><span>{form.currency} {money(totals.discount)}</span></div>
-            <div className="poprint-summary-row"><span>Taxable Amount:</span><span>{form.currency} {money(totals.taxable)}</span></div>
-            <div className="poprint-summary-row"><span>VAT:</span><span>{form.currency} {money(totals.vat)}</span></div>
-            <div className="poprint-summary-row poprint-total"><span>PO Total:</span><span>{form.currency} {money(totals.total)}</span></div>
-            {form.currency !== 'SAR' && form.exchangeRate > 0 && (
-              <div className="poprint-summary-row"><span>≈ SAR Equivalent:</span><span>SAR {money(totals.total * form.exchangeRate)}</span></div>
-            )}
+
+        <div className="bottom-grid">
+          <div className="notes-box">
+            <div className="box-header">
+              <div className="bilingual-title"><span><i className="fa-solid fa-circle-info" /> Notes / Instructions</span><span className="ar">ملاحظات / تعليمات</span></div>
+            </div>
+            <div className="box-body">{form.notes || '—'}</div>
+          </div>
+          <div className="summary-box">
+            <div className="box-header">
+              <div className="bilingual-title"><span><i className="fa-solid fa-calculator" /> Order Summary</span><span className="ar">ملخص أمر الشراء</span></div>
+            </div>
+            <div className="box-body">
+              <div className="summary-row"><span>Subtotal:</span><span>{form.currency} {money(totals.subtotal)}</span></div>
+              <div className="summary-row"><span>Discount:</span><span>{form.currency} {money(totals.discount)}</span></div>
+              <div className="summary-row"><span>Taxable Amount:</span><span>{form.currency} {money(totals.taxable)}</span></div>
+              <div className="summary-row"><span>VAT:</span><span>{form.currency} {money(totals.vat)}</span></div>
+              <div className="summary-row total"><span>PO Total:</span><span>{form.currency} {money(totals.total)}</span></div>
+              {form.currency !== 'SAR' && form.exchangeRate > 0 && (
+                <div className="summary-row"><span>≈ SAR Equivalent:</span><span>SAR {money(totals.total * form.exchangeRate)}</span></div>
+              )}
+            </div>
           </div>
         </div>
-      </div>
 
-      <div className="poprint-signatures">
-        <div className="poprint-sig-block"><div className="poprint-sig-title">Prepared By</div><div className="poprint-sig-line">Signature &amp; Date</div></div>
-        <div className="poprint-sig-block"><div className="poprint-sig-title">Approved By</div><div className="poprint-sig-line">Signature &amp; Date</div></div>
-        <div className="poprint-sig-block"><div className="poprint-sig-title">Supplier Acknowledgement</div><div className="poprint-sig-line">Signature &amp; Date</div></div>
-      </div>
+        <div className="signatures">
+          <div className="sig-block">
+            <div className="sig-title">Prepared By <span className="sig-ar">(أعدت بواسطة)</span></div>
+            <div className="sig-line">Signature &amp; Date</div>
+            <div className="sig-name">{preparedBy}</div>
+          </div>
+          <div className="sig-block">
+            <div className="sig-title">Approved By <span className="sig-ar">(تمت الموافقة بواسطة)</span></div>
+            <div className="sig-line">Signature &amp; Date</div>
+            <div className="sig-name">{form.approverName || '—'}</div>
+          </div>
+          <div className="sig-block">
+            <div className="sig-title">Supplier Acknowledgement <span className="sig-ar">(إقرار المورد)</span></div>
+            <div className="sig-line">Signature &amp; Date</div>
+          </div>
+        </div>
 
-      <div className="poprint-footer">
-        <span>This purchase order is subject to the terms and conditions agreed with the supplier.</span>
-        <span>Printed on: {new Date().toLocaleDateString('en-GB')}</span>
+        <div className="print-footer">
+          <span><i className="fa-solid fa-location-dot" style={{ marginRight: 4 }} />{company.address || '—'}</span>
+          <span>Printed on: {printDateToday()}</span>
+        </div>
       </div>
     </div>
 

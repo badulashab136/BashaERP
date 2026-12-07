@@ -1,9 +1,12 @@
 import { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import './GRNPage.css';
+import '../shared/printDocument.css';
 import Dropdown from '../components/Dropdown';
 import { loadCompanyHeader, loadApprovalRulesCache } from '../company/CompanyProfilePage';
 import { useCompany } from '../company/CompanyContext';
+import { useAuth } from '../auth/AuthProvider';
+import { resolvePreparedBy, printDateToday } from '../shared/printHelpers';
 import { fetchPurchaseDocuments, upsertPurchaseDocument, deletePurchaseDocument, type PurchaseDocRow } from '../lib/purchaseDocuments';
 import { nextDocumentNumber } from '../lib/numbering';
 import ItemHistoryPopup from '../components/ItemHistoryPopup';
@@ -277,6 +280,8 @@ interface Toast { id: number; msg: string; }
 ═══════════════════════════════════════════════════════════ */
 export default function GRNPage() {
   const { company: activeCompany } = useCompany();
+  const { session } = useAuth();
+  const preparedBy = resolvePreparedBy(session?.user?.email);
   const companyId = activeCompany?.companyId ?? null;
   const [grns, setGrns] = useState<GRN[]>(loadGRNs);
   const [eligiblePOs, setEligiblePOs] = useState<PORef[]>(loadEligiblePOs);
@@ -813,114 +818,146 @@ export default function GRNPage() {
     </div>
 
     {/* ── Print view — shown only when printing (see @media print), built from the live form ── */}
-    <div className="grnprint-page">
-      <div className="grnprint-header">
-        <div className="grnprint-company">
-          <h1>{company.nameEn || 'Your Company Name'}</h1>
-          {company.address && <p>{company.address}</p>}
-          <p>{[company.phone && `Phone: ${company.phone}`, company.email && `Email: ${company.email}`].filter(Boolean).join(' | ')}</p>
-          {company.vat && <p className="grnprint-vat">VAT No: {company.vat}</p>}
-        </div>
-        <div className="grnprint-doctitle">
-          <h2>Goods Receipt Note</h2>
-          <div className="grnprint-ponumber">{form.grnNumber}</div>
-          <div className="grnprint-status-badge">{form.status.toUpperCase()}</div>
-        </div>
-      </div>
-
-      <div className="grnprint-info-grid">
-        <div className="grnprint-info-box grnprint-supplier-box">
-          <div className="grnprint-box-header"><i className="fa-solid fa-truck" /> Supplier Details</div>
-          <div className="grnprint-box-body">
-            <div className="grnprint-info-row"><span className="grnprint-label">Supplier:</span><span className="grnprint-value">{form.supplierName || '—'}</span></div>
-            <div className="grnprint-info-row"><span className="grnprint-label">VAT No:</span><span className="grnprint-value">{form.supplierVat || '—'}</span></div>
-            <div className="grnprint-info-row"><span className="grnprint-label">Address:</span><span className="grnprint-value">{form.supplierAddress || '—'}</span></div>
-            <div className="grnprint-info-row"><span className="grnprint-label">Contact:</span><span className="grnprint-value">{form.supplierContact || '—'}</span></div>
+    <div className="print-doc">
+      <div className="page">
+        <div className="header-top">
+          <div className="company-info-block">
+            <div className="company-name-lang">
+              <span>{company.nameEn || 'Your Company Name'}</span>
+              {company.nameAr && <div className="divider" />}
+              {company.nameAr && <span className="ar">{company.nameAr}</span>}
+            </div>
+            <div className="reg-badges">
+              {company.cr && <div className="reg-badge">CR {company.cr}</div>}
+              {company.cr && company.vat && <span className="reg-dot">·</span>}
+              {company.vat && <div className="reg-badge">VAT {company.vat}</div>}
+            </div>
+            <div className="company-address">
+              {[company.phone && `Phone: ${company.phone}`, company.email && `Email: ${company.email}`].filter(Boolean).join(' | ')}
+            </div>
+          </div>
+          <div className="company-logo-box">
+            {company.logoUrl
+              ? <img src={company.logoUrl} alt="Company logo" className="company-logo-img" />
+              : <div className="company-name-fallback">{company.nameEn || 'Your Company'}</div>}
           </div>
         </div>
 
-        <div className="grnprint-info-box grnprint-poinfo-box">
-          <div className="grnprint-box-header"><i className="fa-solid fa-file-lines" /> GRN Information</div>
-          <div className="grnprint-box-body">
-            <div className="grnprint-info-row"><span className="grnprint-label">GRN Number:</span><span className="grnprint-value">{form.grnNumber}</span></div>
-            <div className="grnprint-info-row"><span className="grnprint-label">GRN Date:</span><span className="grnprint-value">{form.grnDate}</span></div>
-            <div className="grnprint-info-row"><span className="grnprint-label">Against PO:</span><span className="grnprint-value">{form.poNumber || '—'}</span></div>
-            {form.gitNumber && (
-              <div className="grnprint-info-row"><span className="grnprint-label">From Shipment:</span><span className="grnprint-value">{form.gitNumber}</span></div>
-            )}
+        <div className="header-divider" />
+
+        <div className="doc-title-center">
+          <span className="en-title">Goods Receipt Note</span>
+          <span className="title-sep">·</span>
+          <span className="ar-title">سند استلام بضاعة</span>
+        </div>
+
+        <div className="info-grid">
+          <div className="info-box">
+            <div className="box-header">
+              <div className="bilingual-title"><span><i className="fa-solid fa-truck" /> Supplier Details</span><span className="ar">تفاصيل المورد</span></div>
+            </div>
+            <div className="box-body">
+              <div className="info-row"><span className="label">Supplier</span><span className="value">:  {form.supplierName || '—'}</span></div>
+              <div className="info-row"><span className="label">VAT No</span><span className="value">:  {form.supplierVat || '—'}</span></div>
+              <div className="info-row"><span className="label">Address</span><span className="value">:  {form.supplierAddress || '—'}</span></div>
+              <div className="info-row"><span className="label">Contact</span><span className="value">:  {form.supplierContact || '—'}</span></div>
+            </div>
+          </div>
+
+          <div className="info-box">
+            <div className="box-header">
+              <div className="bilingual-title"><span><i className="fa-solid fa-clipboard-check" /> GRN &amp; Receipt Info</span><span className="ar">بيانات الاستلام</span></div>
+            </div>
+            <div className="box-body">
+              <div className="info-row"><span className="label">GRN Number</span><span className="value">:  {form.grnNumber}</span></div>
+              <div className="info-row"><span className="label">GRN Date</span><span className="value">:  {form.grnDate}</span></div>
+              <div className="info-row"><span className="label">Against PO</span><span className="value">:  {form.poNumber || '—'}</span></div>
+              {form.gitNumber && (
+                <div className="info-row"><span className="label">From Shipment</span><span className="value">:  {form.gitNumber}</span></div>
+              )}
+              <div className="info-divider" />
+              <div className="info-row"><span className="label">Received At</span><span className="value">:  {warehouseLabel(form.warehouseId)}</span></div>
+              <div className="info-row"><span className="label">Received By</span><span className="value">:  {form.receivedBy || '—'}</span></div>
+            </div>
           </div>
         </div>
 
-        <div className="grnprint-info-box grnprint-delivery-box">
-          <div className="grnprint-box-header"><i className="fa-solid fa-gear" /> Receiving</div>
-          <div className="grnprint-box-body">
-            <div className="grnprint-info-row"><span className="grnprint-label">Received At:</span><span className="grnprint-value">{warehouseLabel(form.warehouseId)}</span></div>
-            <div className="grnprint-info-row"><span className="grnprint-label">Received By:</span><span className="grnprint-value">{form.receivedBy || '—'}</span></div>
-          </div>
-        </div>
-      </div>
-
-      <div className="grnprint-items-section">
-        <div className="grnprint-section-title"><i className="fa-solid fa-box" /> Items Received</div>
-        <table className="grnprint-table">
-          <colgroup>
-            <col style={{ width: '4%' }} /><col style={{ width: '10%' }} /><col style={{ width: '27%' }} />
-            <col style={{ width: '7%' }} /><col style={{ width: '10%' }} /><col style={{ width: '12%' }} />
-            <col style={{ width: '10%' }} /><col style={{ width: '9%' }} /><col style={{ width: '11%' }} />
-          </colgroup>
-          <thead>
-            <tr>
-              <th className="grnprint-center">#</th>
-              <th>Code</th>
-              <th>Description</th>
-              <th className="grnprint-center">Unit</th>
-              <th className="grnprint-num">Ordered</th>
-              <th className="grnprint-num">Prev. Rcvd</th>
-              <th className="grnprint-num">Received</th>
-              <th className="grnprint-num">Value</th>
-              <th>Remarks</th>
-            </tr>
-          </thead>
-          <tbody>
-            {form.lines.map((l, idx) => (
-              <tr key={l.id}>
-                <td className="grnprint-center">{idx + 1}</td>
-                <td>{l.code || '—'}</td>
-                <td className="grnprint-desc">{l.description}</td>
-                <td className="grnprint-center">{l.unit || '—'}</td>
-                <td className="grnprint-num">{l.orderedQty}</td>
-                <td className="grnprint-num">{l.previouslyReceived}</td>
-                <td className="grnprint-num">{l.receivedQty}</td>
-                <td className="grnprint-num">{money(lineValue(l))}</td>
-                <td>{l.remarks || '—'}</td>
+        <div className="items-section">
+          <table>
+            <colgroup>
+              <col style={{ width: '4%' }} /><col style={{ width: '10%' }} /><col style={{ width: '27%' }} />
+              <col style={{ width: '7%' }} /><col style={{ width: '10%' }} /><col style={{ width: '12%' }} />
+              <col style={{ width: '10%' }} /><col style={{ width: '9%' }} /><col style={{ width: '11%' }} />
+            </colgroup>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Code</th>
+                <th>Description</th>
+                <th>Unit</th>
+                <th>Ordered</th>
+                <th>Prev. Rcvd</th>
+                <th>Received</th>
+                <th>Value</th>
+                <th>Remarks</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      <div className="grnprint-bottom-grid">
-        <div className="grnprint-notes-box">
-          <div className="grnprint-box-header"><i className="fa-solid fa-circle-info" /> Notes</div>
-          <div className="grnprint-box-body">{form.notes || '—'}</div>
+            </thead>
+            <tbody>
+              {form.lines.map((l, idx) => (
+                <tr key={l.id}>
+                  <td className="center">{idx + 1}</td>
+                  <td className="center">{l.code || '—'}</td>
+                  <td className="desc">{l.description}</td>
+                  <td className="center">{l.unit || '—'}</td>
+                  <td className="num">{l.orderedQty}</td>
+                  <td className="num">{l.previouslyReceived}</td>
+                  <td className="num">{l.receivedQty}</td>
+                  <td className="num">{money(lineValue(l))}</td>
+                  <td className="desc">{l.remarks || '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
-        <div className="grnprint-summary-box">
-          <div className="grnprint-box-header"><i className="fa-solid fa-calculator" /> Receipt Summary</div>
-          <div className="grnprint-box-body">
-            <div className="grnprint-summary-row grnprint-total"><span>Total Received Value:</span><span>{money(totalValue)}</span></div>
+
+        <div className="bottom-grid">
+          <div className="notes-box">
+            <div className="box-header">
+              <div className="bilingual-title"><span><i className="fa-solid fa-circle-info" /> Inspection &amp; Receiving Remarks</span><span className="ar">ملاحظات الاستلام</span></div>
+            </div>
+            <div className="box-body">{form.notes || '—'}</div>
+          </div>
+          <div className="summary-box">
+            <div className="box-header">
+              <div className="bilingual-title"><span><i className="fa-solid fa-calculator" /> Receipt Summary</span><span className="ar">ملخص الاستلام</span></div>
+            </div>
+            <div className="box-body">
+              <div className="summary-row total"><span>Total Received Value:</span><span>{money(totalValue)}</span></div>
+            </div>
           </div>
         </div>
-      </div>
 
-      <div className="grnprint-signatures">
-        <div className="grnprint-sig-block"><div className="grnprint-sig-title">Prepared By</div><div className="grnprint-sig-line">Signature &amp; Date</div></div>
-        <div className="grnprint-sig-block"><div className="grnprint-sig-title">Approved By</div><div className="grnprint-sig-line">Signature &amp; Date</div></div>
-        <div className="grnprint-sig-block"><div className="grnprint-sig-title">Received By (Store Keeper)</div><div className="grnprint-sig-line">Signature &amp; Date</div></div>
-      </div>
+        <div className="signatures">
+          <div className="sig-block">
+            <div className="sig-title">Prepared By <span className="sig-ar">(أعدت بواسطة)</span></div>
+            <div className="sig-line">Signature &amp; Date</div>
+            <div className="sig-name">{preparedBy}</div>
+          </div>
+          <div className="sig-block">
+            <div className="sig-title">Approved By <span className="sig-ar">(تمت الموافقة بواسطة)</span></div>
+            <div className="sig-line">Signature &amp; Date</div>
+            <div className="sig-name">{form.approverName || '—'}</div>
+          </div>
+          <div className="sig-block">
+            <div className="sig-title">Received By <span className="sig-ar">(استلمت بواسطة)</span></div>
+            <div className="sig-line">Storekeeper Signature &amp; Date</div>
+          </div>
+        </div>
 
-      <div className="grnprint-footer">
-        <span>This GRN confirms receipt of the goods listed above against the referenced purchase order.</span>
-        <span>Printed on: {new Date().toLocaleDateString('en-GB')}</span>
+        <div className="print-footer">
+          <span><i className="fa-solid fa-location-dot" style={{ marginRight: 4 }} />{company.address || '—'}</span>
+          <span>Printed on: {printDateToday()}</span>
+        </div>
       </div>
     </div>
 
