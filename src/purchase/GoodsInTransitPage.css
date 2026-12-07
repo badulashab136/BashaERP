@@ -200,6 +200,20 @@
 }
 .git-action-btn:hover { background: #f3f4f6; color: #374151; }
 .git-action-btn.danger:hover { background: #fee2e2; color: #991b1b; border-color: #fca5a5; }
+.git-action-btn.disabled { opacity: 0.4; cursor: not-allowed; }
+.git-action-btn.disabled:hover { background: #fff; color: #6b7280; }
+
+.git-multi-order-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #92400e;
+  background: #fef3c7;
+  padding: 4px 10px;
+  border-radius: 20px;
+}
 
 /* Line items */
 .git-lines-table-wrap { margin-top: 12px; overflow-x: auto; }

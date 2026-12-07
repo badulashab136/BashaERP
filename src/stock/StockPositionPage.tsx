@@ -20,8 +20,11 @@ interface DNRef { id: string; status: string; warehouseId: string; lines: DNLine
 interface DispatchRef { dnId: string; status: string; }
 interface CNLineRef { itemId: string; qty: number; restock: boolean; }
 interface CNRef { status: string; warehouseId: string; lines: CNLineRef[]; }
-interface GITLineRef { itemId: string; inTransitQty: number; }
-interface GITRef { status: string; poId: string; warehouseId: string; lines: GITLineRef[]; }
+// poId is optional here: a shipment can now consolidate several orders, so the
+// order reference lives per line (l.poId) rather than on the shipment header;
+// older shipments saved before that still carry it at the top level below.
+interface GITLineRef { itemId: string; inTransitQty: number; poId?: string; }
+interface GITRef { status: string; poId?: string; warehouseId: string; lines: GITLineRef[]; }
 interface POLineRef { itemId: string; qty: number; }
 interface PORef { id: string; status: string; warehouseId: string; lines: POLineRef[]; }
 
@@ -186,8 +189,8 @@ export default function StockPositionPage() {
             .filter(g => g.status !== 'Cancelled' && g.status !== 'Rejected' && g.poId === p.id)
             .reduce((s, g) => s + g.lines.filter(l => l.itemId === it.id).reduce((ls, l) => ls + (l.receivedQty || 0), 0), 0);
           const shippedForPO = gits
-            .filter(g => ACTIVE_GIT_STATUSES.includes(g.status) && g.poId === p.id)
-            .reduce((s, g) => s + g.lines.filter(l => l.itemId === it.id).reduce((ls, l) => ls + (l.inTransitQty || 0), 0), 0);
+            .filter(g => ACTIVE_GIT_STATUSES.includes(g.status))
+            .reduce((s, g) => s + g.lines.filter(l => (l.poId || g.poId) === p.id && l.itemId === it.id).reduce((ls, l) => ls + (l.inTransitQty || 0), 0), 0);
           return sum + Math.max(0, orderedQty - receivedForPO - shippedForPO);
         }, 0);
 

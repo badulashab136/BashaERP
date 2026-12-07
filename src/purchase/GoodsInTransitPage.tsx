@@ -10,6 +10,12 @@ import { nextDocumentNumber } from '../lib/numbering';
 /* ─── Types ─── */
 interface GITLine {
   id: string;
+  /** Which order this specific item is being drawn from — a shipment can now
+   * consolidate partial quantities from several different orders placed with
+   * the same supplier, so the order reference lives per line, not on the
+   * shipment header. */
+  poId: string;
+  poNumber: string;
   itemId: string;
   description: string;
   code: string;
@@ -32,11 +38,8 @@ interface GoodsInTransit {
   gitNumber: string;
   status: GITStatus;
 
-  /* Source PO */
-  poId: string;
-  poNumber: string;
-
-  /* Supplier details (copied from the PO) */
+  /* Supplier — chosen directly; every order picked per line below must
+   * belong to this one supplier. */
   supplierName: string;
   supplierId: string | null;
   supplierGroup: string;
@@ -47,9 +50,8 @@ interface GoodsInTransit {
   supplierPhone: string;
   supplierEmail: string;
 
-  /* Shipment tracking */
-  orderConfirmationDate: string;
-  orderConfirmationRef: string;
+  /* Shipment tracking — order confirmation itself lives on the Purchase
+   * Order now (its own Confirm Ref/Confirm Date); this is logistics only. */
   loadingDate: string;
   shippedDate: string;
   carrier: string;
@@ -72,10 +74,15 @@ interface PORef {
   warehouseId: string;
   lines: POLineRef[];
 }
+interface SupplierRef {
+  id: string; nameEn: string; vendorGroup: string; vat: string; cr: string; address: string;
+  contacts: { name: string; phone: string; email: string; primary: boolean }[];
+}
 
 const GIT_STORAGE = 'ksa_erp_goods_in_transit_v1';
 const PO_STORAGE = 'ksa_erp_purchase_orders_v1';
 const WH_STORAGE = 'ksa_erp_warehouses_v1';
+const SUPPLIER_STORAGE = 'ksa_erp_suppliers_v1';
 const STATUSES: GITStatus[] = ['Order Confirmed', 'Loaded', 'In Transit', 'Arrived', 'Cancelled'];
 // POs a shipment can be tracked against — approved, or already partially received
 const ELIGIBLE_PO_STATUSES = ['Approved', 'Received'];
@@ -102,6 +109,34 @@ function loadEligiblePOs(): PORef[] {
   return [];
 }
 
+function composeAddress(s: any): string {
+  const parts = [
+    [s.bldgNo, s.street].filter(Boolean).join(' '),
+    s.district, s.city, s.region, s.postal,
+  ].filter((p: string) => p && p.trim());
+  return parts.join(', ');
+}
+function loadSupplierRefs(): SupplierRef[] {
+  try {
+    const raw = localStorage.getItem(SUPPLIER_STORAGE);
+    if (raw) {
+      const data = JSON.parse(raw);
+      if (Array.isArray(data)) {
+        return data.map((s: any) => ({
+          id: s.id, nameEn: s.nameEn, vendorGroup: s.vendorGroup || '', vat: s.vat, cr: s.cr,
+          address: composeAddress(s),
+          contacts: Array.isArray(s.contacts) ? s.contacts : [],
+        }));
+      }
+    }
+  } catch {}
+  return [];
+}
+function supplierPrimaryContact(s: SupplierRef): { name: string; phone: string; email: string } {
+  const primary = s.contacts.find(c => c.primary) || s.contacts[0];
+  return { name: primary?.name || '', phone: primary?.phone || '', email: primary?.email || '' };
+}
+
 function loadGITs(): GoodsInTransit[] {
   try {
     const d = localStorage.getItem(GIT_STORAGE);
@@ -122,23 +157,18 @@ function nextGitNumber(list: GoodsInTransit[]) {
   return `GIT-${String(next).padStart(4, '0')}`;
 }
 
-/** How much of a PO line is already tracked by other (non-cancelled) shipments — so a
- *  PO shipped in several batches still shows the right remaining balance per batch. */
+/** How much of a specific PO's line is already tracked by other (non-cancelled)
+ *  shipments — so an order shipped in several batches, possibly alongside other
+ *  orders in the same or different shipments, still shows the right remaining
+ *  balance per batch. Matched by line-level order reference, not a shipment header. */
 function previouslyTrackedFor(poId: string, itemId: string, excludeId: string | undefined, allGits: GoodsInTransit[]): number {
   return allGits
-    .filter(g => g.poId === poId && g.id !== excludeId && g.status !== 'Cancelled')
-    .reduce((sum, g) => sum + g.lines.filter(l => l.itemId === itemId).reduce((s, l) => s + (l.inTransitQty || 0), 0), 0);
+    .filter(g => g.id !== excludeId && g.status !== 'Cancelled')
+    .reduce((sum, g) => sum + g.lines.filter(l => l.poId === poId && l.itemId === itemId).reduce((s, l) => s + (l.inTransitQty || 0), 0), 0);
 }
 
-function buildLinesFromPO(po: PORef, excludeId: string | undefined, allGits: GoodsInTransit[]): GITLine[] {
-  return po.lines.filter(l => l.description.trim()).map(l => {
-    const prev = previouslyTrackedFor(po.id, l.itemId, excludeId, allGits);
-    const balance = Math.max(0, l.qty - prev);
-    return {
-      id: lineUid(), itemId: l.itemId, description: l.description, code: l.code, unit: l.unit,
-      orderedQty: l.qty, previouslyTracked: prev, inTransitQty: balance, price: l.price, remarks: '',
-    };
-  });
+function blankLine(): GITLine {
+  return { id: lineUid(), poId: '', poNumber: '', itemId: '', description: '', code: '', unit: '', orderedQty: 0, previouslyTracked: 0, inTransitQty: 0, price: 0, remarks: '' };
 }
 
 function blankGIT(list: GoodsInTransit[]): GoodsInTransit {
@@ -146,11 +176,8 @@ function blankGIT(list: GoodsInTransit[]): GoodsInTransit {
     id: uid(),
     gitNumber: nextGitNumber(list),
     status: 'Order Confirmed',
-    poId: '', poNumber: '',
     supplierName: '', supplierId: null, supplierGroup: '', supplierVat: '', supplierCr: '', supplierAddress: '',
     supplierContact: '', supplierPhone: '', supplierEmail: '',
-    orderConfirmationDate: new Date().toISOString().slice(0, 10),
-    orderConfirmationRef: '',
     loadingDate: '', shippedDate: '',
     carrier: '', trackingNo: '',
     expectedArrivalDate: '', actualArrivalDate: '',
@@ -168,7 +195,9 @@ function gitToRow(git: GoodsInTransit, companyId: string): PurchaseDocRow & { co
     doc_type: 'goods_in_transit',
     doc_number: git.gitNumber,
     status: git.status,
-    original_id: git.poId || null, original_number: git.poNumber || null,
+    // No single header PO anymore — each line carries its own order reference
+    // (see gitLinePoIds below for the Linked Documents view on the PO page).
+    original_id: null, original_number: null,
     secondary_id: null, secondary_number: null,
     supplier_name: git.supplierName,
     supplier_id: git.supplierId || null,
@@ -180,15 +209,14 @@ function gitToRow(git: GoodsInTransit, companyId: string): PurchaseDocRow & { co
     supplier_phone: git.supplierPhone || null,
     supplier_email: git.supplierEmail || null,
     payment_terms: null,
-    doc_date: git.orderConfirmationDate,
+    doc_date: git.loadingDate || git.shippedDate || git.expectedArrivalDate || new Date().toISOString().slice(0, 10),
     due_date: null,
     warehouse_id: git.warehouseId || null,
     buyer_name: null,
     received_by: null,
     delivery_date: null, delivery_address: null, shipping_terms: null, currency: null, exchange_rate: null, reference: null,
     supplier_invoice_no: null, supplier_invoice_date: null,
-    order_confirmation_date: git.orderConfirmationDate || null,
-    order_confirmation_ref: git.orderConfirmationRef || null,
+    order_confirmation_date: null, order_confirmation_ref: null,
     loading_date: git.loadingDate || null,
     shipped_date: git.shippedDate || null,
     carrier: git.carrier || null,
@@ -205,12 +233,21 @@ function gitToRow(git: GoodsInTransit, companyId: string): PurchaseDocRow & { co
 }
 
 function rowToGit(r: PurchaseDocRow): GoodsInTransit {
+  // A shipment saved before the per-line order reference existed carried a single
+  // PO at the header (original_id/original_number) and its lines had no poId of
+  // their own — backfill each such line from that header value so old shipments
+  // keep working under the new per-line model.
+  const legacyPoId = r.original_id || '';
+  const legacyPoNumber = r.original_number || '';
+  const lines = ((r.lines as unknown as GITLine[]) || []).map(l => ({
+    ...l,
+    poId: l.poId || legacyPoId,
+    poNumber: l.poNumber || legacyPoNumber,
+  }));
   return {
     id: r.id,
     gitNumber: r.doc_number,
     status: (r.status as GITStatus) || 'Order Confirmed',
-    poId: r.original_id || '',
-    poNumber: r.original_number || '',
     supplierName: r.supplier_name || '',
     supplierId: r.supplier_id || null,
     supplierGroup: r.supplier_group || '',
@@ -220,8 +257,6 @@ function rowToGit(r: PurchaseDocRow): GoodsInTransit {
     supplierContact: r.supplier_contact || '',
     supplierPhone: r.supplier_phone || '',
     supplierEmail: r.supplier_email || '',
-    orderConfirmationDate: r.order_confirmation_date || '',
-    orderConfirmationRef: r.order_confirmation_ref || '',
     loadingDate: r.loading_date || '',
     shippedDate: r.shipped_date || '',
     carrier: r.carrier || '',
@@ -229,9 +264,23 @@ function rowToGit(r: PurchaseDocRow): GoodsInTransit {
     expectedArrivalDate: r.expected_arrival_date || '',
     actualArrivalDate: r.actual_arrival_date || '',
     warehouseId: r.warehouse_id || '',
-    lines: (r.lines as unknown as GITLine[]) || [],
+    lines,
     notes: r.notes || '',
   };
+}
+
+/** Every remaining-balance line of one PO, each tagged with that PO's own
+ * reference — used only for the "Create Goods In Transit" deep-link from a
+ * specific Purchase Order, as a quick starting point the user can still edit. */
+function linesForPO(po: PORef, excludeId: string | undefined, allGits: GoodsInTransit[]): GITLine[] {
+  return po.lines.filter(l => l.description.trim()).map(l => {
+    const prev = previouslyTrackedFor(po.id, l.itemId, excludeId, allGits);
+    const balance = Math.max(0, l.qty - prev);
+    return {
+      id: lineUid(), poId: po.id, poNumber: po.poNumber, itemId: l.itemId, description: l.description, code: l.code, unit: l.unit,
+      orderedQty: l.qty, previouslyTracked: prev, inTransitQty: balance, price: l.price, remarks: '',
+    };
+  });
 }
 
 function lineValue(l: GITLine) { return (l.inTransitQty || 0) * (l.price || 0); }
@@ -251,6 +300,7 @@ export default function GoodsInTransitPage() {
   const companyId = activeCompany?.companyId ?? null;
   const [gits, setGits] = useState<GoodsInTransit[]>(loadGITs);
   const [eligiblePOs, setEligiblePOs] = useState<PORef[]>(loadEligiblePOs);
+  const [suppliers, setSuppliers] = useState<SupplierRef[]>(loadSupplierRefs);
   const [warehouses, setWarehouses] = useState<WarehouseRef[]>(loadWarehouseRefs);
   const [company] = useState(() => loadCompanyHeader());
   const [view, setView] = useState<'list' | 'form'>('list');
@@ -268,6 +318,7 @@ export default function GoodsInTransitPage() {
 
   useEffect(() => {
     setEligiblePOs(loadEligiblePOs());
+    setSuppliers(loadSupplierRefs());
     setWarehouses(loadWarehouseRefs());
   }, [view]);
 
@@ -296,12 +347,11 @@ export default function GoodsInTransitPage() {
     setEligiblePOs(pos);
     setForm(f => ({
       ...blankGIT(gits),
-      poId: po.id, poNumber: po.poNumber,
       supplierName: po.supplierName, supplierId: po.supplierId, supplierGroup: po.supplierGroup, supplierVat: po.supplierVat,
       supplierCr: po.supplierCr, supplierAddress: po.supplierAddress, supplierContact: po.supplierContact,
       supplierPhone: po.supplierPhone, supplierEmail: po.supplierEmail,
       warehouseId: po.warehouseId || f.warehouseId,
-      lines: buildLinesFromPO(po, undefined, gits),
+      lines: [...linesForPO(po, undefined, gits), blankLine()],
     }));
     setEditing(false);
     setView('form');
@@ -321,32 +371,79 @@ export default function GoodsInTransitPage() {
   }
 
   function openNew() {
-    setForm(blankGIT(gits));
+    setForm({ ...blankGIT(gits), lines: [blankLine()] });
     setEditing(false);
     setView('form');
   }
   function openEdit(g: GoodsInTransit) {
-    setForm({ ...g, lines: g.lines.map(l => ({ ...l })) });
+    setForm({ ...g, lines: g.lines.length ? g.lines.map(l => ({ ...l })) : [blankLine()] });
     setEditing(true);
     setView('form');
   }
 
-  function selectPO(poNumber: string) {
-    const po = eligiblePOs.find(p => p.poNumber === poNumber);
-    if (!po) return;
+  /** Picking the supplier determines which open orders are selectable per
+   * line below — switching it clears any lines already picked against the
+   * previous supplier's orders, since those references would no longer apply. */
+  function setSupplier(supplierId: string) {
+    const s = suppliers.find(x => x.id === supplierId);
+    if (!s) {
+      setForm(f => ({ ...f, supplierId: null, supplierName: '', supplierGroup: '', supplierVat: '', supplierCr: '', supplierAddress: '', supplierContact: '', supplierPhone: '', supplierEmail: '', lines: [blankLine()] }));
+      return;
+    }
+    const c = supplierPrimaryContact(s);
     setForm(f => ({
       ...f,
-      poId: po.id, poNumber: po.poNumber,
-      supplierName: po.supplierName, supplierId: po.supplierId, supplierGroup: po.supplierGroup, supplierVat: po.supplierVat,
-      supplierCr: po.supplierCr, supplierAddress: po.supplierAddress, supplierContact: po.supplierContact,
-      supplierPhone: po.supplierPhone, supplierEmail: po.supplierEmail,
-      warehouseId: po.warehouseId || f.warehouseId,
-      lines: buildLinesFromPO(po, editing ? f.id : undefined, gits),
+      supplierId: s.id, supplierName: s.nameEn, supplierGroup: s.vendorGroup, supplierVat: s.vat, supplierCr: s.cr,
+      supplierAddress: s.address, supplierContact: c.name, supplierPhone: c.phone, supplierEmail: c.email,
+      lines: [blankLine()],
     }));
+  }
+
+  /** Step 1 of adding a line: pick which open order this item is coming from. */
+  function setLineOrder(lineId: string, poNumber: string) {
+    const po = eligiblePOs.find(p => p.poNumber === poNumber);
+    setForm(f => ({
+      ...f,
+      lines: f.lines.map(l => l.id === lineId ? {
+        ...l, poId: po ? po.id : '', poNumber: po ? po.poNumber : '',
+        itemId: '', description: '', code: '', unit: '', orderedQty: 0, previouslyTracked: 0, inTransitQty: 0, price: 0,
+      } : l),
+    }));
+  }
+  /** Step 2: pick the item from that order — qty defaults to what's left unshipped on it. */
+  function setLineItem(lineId: string, description: string) {
+    setForm(f => {
+      const current = f.lines.find(l => l.id === lineId);
+      const po = eligiblePOs.find(p => p.id === current?.poId);
+      const poLine = po?.lines.find(pl => pl.description === description);
+      const prev = po && poLine ? previouslyTrackedFor(po.id, poLine.itemId, editing ? f.id : undefined, gits) : 0;
+      const balance = poLine ? Math.max(0, poLine.qty - prev) : 0;
+      const isLastRow = f.lines[f.lines.length - 1]?.id === lineId;
+      const nextLines = f.lines.map(l => l.id === lineId ? {
+        ...l,
+        itemId: poLine ? poLine.itemId : '',
+        description,
+        code: poLine ? poLine.code : l.code,
+        unit: poLine ? poLine.unit : l.unit,
+        orderedQty: poLine ? poLine.qty : 0,
+        previouslyTracked: prev,
+        inTransitQty: balance,
+        price: poLine ? poLine.price : 0,
+      } : l);
+      // auto-insert a fresh blank row once the last row gets an item, so the grid always has a ready row to type into
+      if (poLine && isLastRow) nextLines.push(blankLine());
+      return { ...f, lines: nextLines };
+    });
   }
 
   function setLineField(lineId: string, field: 'inTransitQty' | 'remarks', value: number | string) {
     setForm(f => ({ ...f, lines: f.lines.map(l => l.id === lineId ? { ...l, [field]: value } : l) }));
+  }
+  function removeLine(id: string) {
+    setForm(f => {
+      const remaining = f.lines.filter(l => l.id !== id);
+      return { ...f, lines: remaining.length ? remaining : [blankLine()] };
+    });
   }
 
   function persist(updatedForm: GoodsInTransit) {
@@ -362,7 +459,7 @@ export default function GoodsInTransitPage() {
   }
 
   async function saveForm() {
-    if (!form.poId) return;
+    if (!form.supplierId || !form.lines.some(l => l.itemId)) return;
     const gitNumber = (!editing && companyId && await nextDocumentNumber(companyId, 'goods_in_transit', 'GIT-')) || form.gitNumber;
     persist({ ...form, gitNumber });
     setView('list');
@@ -400,14 +497,26 @@ export default function GoodsInTransitPage() {
     deletePurchaseDocument(deletedId);
   }
 
+  /** The distinct orders a shipment's lines reference — usually one, but a
+   * shipment can now consolidate several orders from the same supplier. */
+  function orderNumbersOf(g: GoodsInTransit): string[] {
+    return [...new Set(g.lines.map(l => l.poNumber).filter(Boolean))];
+  }
+
   const filtered = gits.filter(g => {
     const q = search.toLowerCase();
-    const matchQ = !q || g.gitNumber.toLowerCase().includes(q) || g.supplierName.toLowerCase().includes(q) || g.poNumber.toLowerCase().includes(q);
+    const orderNos = orderNumbersOf(g);
+    const matchQ = !q || g.gitNumber.toLowerCase().includes(q) || g.supplierName.toLowerCase().includes(q) || orderNos.some(n => n.toLowerCase().includes(q));
     const matchS = statusFilter === 'All' || g.status === statusFilter;
     return matchQ && matchS;
   });
 
   const totalValue = gitTotal(form.lines);
+  const formOrderIds = [...new Set(form.lines.map(l => l.poId).filter(Boolean))];
+  /** "Create GRN" assumes a shipment belongs to one order — until it's
+   * extended for multi-order shipments, only offer it when every line here
+   * still traces back to the same single order. */
+  const canCreateGrn = form.status === 'Arrived' && formOrderIds.length === 1;
 
   /* ── List view ── */
   if (view === 'list') {
@@ -436,7 +545,7 @@ export default function GoodsInTransitPage() {
             <thead>
               <tr>
                 <th>Shipment</th>
-                <th>PO Number</th>
+                <th>Order(s)</th>
                 <th>Supplier</th>
                 <th>Carrier / Tracking</th>
                 <th>Expected Arrival</th>
@@ -446,24 +555,31 @@ export default function GoodsInTransitPage() {
               </tr>
             </thead>
             <tbody>
-              {filtered.map(g => (
-                <tr key={g.id}>
-                  <td className="git-cell-strong">{g.gitNumber}</td>
-                  <td>{g.poNumber || '—'}</td>
-                  <td>{g.supplierName || '—'}</td>
-                  <td>{[g.carrier, g.trackingNo].filter(Boolean).join(' · ') || '—'}</td>
-                  <td>{g.expectedArrivalDate || '—'}</td>
-                  <td><span className={`git-status-badge git-status-${g.status.toLowerCase().replace(' ', '-')}`}>{g.status}</span></td>
-                  <td style={{ textAlign: 'right' }}>{money(gitTotal(g.lines))}</td>
-                  <td className="git-row-actions">
-                    {g.status === 'Arrived' && (
-                      <button className="git-action-btn" onClick={() => navigate(`/grn?git=${g.id}`)} title="Create GRN"><i className="fa-solid fa-dolly" /></button>
-                    )}
-                    <button className="git-action-btn" onClick={() => openEdit(g)} title="Edit"><i className="fa-solid fa-pen" /></button>
-                    <button className="git-action-btn danger" onClick={() => confirmDelete(g.id)} title="Delete"><i className="fa-solid fa-trash" /></button>
-                  </td>
-                </tr>
-              ))}
+              {filtered.map(g => {
+                const orderNos = orderNumbersOf(g);
+                const singleOrder = orderNos.length === 1;
+                return (
+                  <tr key={g.id}>
+                    <td className="git-cell-strong">{g.gitNumber}</td>
+                    <td>{orderNos.length ? orderNos.join(', ') : '—'}</td>
+                    <td>{g.supplierName || '—'}</td>
+                    <td>{[g.carrier, g.trackingNo].filter(Boolean).join(' · ') || '—'}</td>
+                    <td>{g.expectedArrivalDate || '—'}</td>
+                    <td><span className={`git-status-badge git-status-${g.status.toLowerCase().replace(' ', '-')}`}>{g.status}</span></td>
+                    <td style={{ textAlign: 'right' }}>{money(gitTotal(g.lines))}</td>
+                    <td className="git-row-actions">
+                      {g.status === 'Arrived' && singleOrder && (
+                        <button className="git-action-btn" onClick={() => navigate(`/grn?git=${g.id}`)} title="Create GRN"><i className="fa-solid fa-dolly" /></button>
+                      )}
+                      {g.status === 'Arrived' && !singleOrder && (
+                        <span className="git-action-btn disabled" title="Multi-order shipments: create a GRN against each order separately for now"><i className="fa-solid fa-dolly" /></span>
+                      )}
+                      <button className="git-action-btn" onClick={() => openEdit(g)} title="Edit"><i className="fa-solid fa-pen" /></button>
+                      <button className="git-action-btn danger" onClick={() => confirmDelete(g.id)} title="Delete"><i className="fa-solid fa-trash" /></button>
+                    </td>
+                  </tr>
+                );
+              })}
               {filtered.length === 0 && (
                 <tr><td colSpan={8} className="git-empty-row">No shipments yet — click "New Shipment"</td></tr>
               )}
@@ -505,10 +621,15 @@ export default function GoodsInTransitPage() {
         </div>
         <div className="git-header-actions">
           <span className={`git-status-badge git-status-${form.status.toLowerCase().replace(' ', '-')}`}>{form.status}</span>
-          {form.status === 'Arrived' && (
+          {canCreateGrn && (
             <button className="git-pill-btn git-pill-outline" onClick={() => navigate(`/grn?git=${form.id}`)}>
               <i className="fa-solid fa-dolly" />Create GRN
             </button>
+          )}
+          {form.status === 'Arrived' && !canCreateGrn && (
+            <span className="git-multi-order-note" title="Receive each order separately for now">
+              <i className="fa-solid fa-circle-info" /> Multi-order shipment — create a GRN per order
+            </span>
           )}
           {form.status !== 'Cancelled' && (
             <button className="git-pill-btn git-pill-danger" onClick={askCancelShipment}>
@@ -553,13 +674,18 @@ export default function GoodsInTransitPage() {
         <div className="git-card-header">
           <i className="fa-solid fa-truck" />
           <span>Supplier details</span>
-          <span className="git-card-header-hint">Auto-fills from the selected PO</span>
+          <span className="git-card-header-hint">Every order picked below must be this supplier's</span>
         </div>
         <div className="git-card-body git-inline-rows">
           <div className="git-inline-row">
             <label className="git-inline-label">Supplier</label>
             <div className="git-inline-value">
-              <input className="line-input" value={form.supplierName} disabled placeholder="— pick a PO —" />
+              <Dropdown
+                options={suppliers.map(s => s.nameEn)}
+                value={form.supplierName}
+                onChange={v => { const s = suppliers.find(x => x.nameEn === v); setSupplier(s ? s.id : ''); }}
+                placeholder={suppliers.length ? 'Select supplier' : 'No suppliers set up yet'}
+              />
             </div>
           </div>
           <div className="git-inline-row">
@@ -595,29 +721,6 @@ export default function GoodsInTransitPage() {
               <label className="git-inline-label">Shipment no.</label>
               <div className="git-inline-value">
                 <input className="line-input" value={form.gitNumber} onChange={e => setForm(f => ({ ...f, gitNumber: e.target.value }))} />
-              </div>
-            </div>
-            <div className="git-inline-row">
-              <label className="git-inline-label">Against PO *</label>
-              <div className="git-inline-value">
-                <Dropdown
-                  options={eligiblePOs.map(p => p.poNumber)}
-                  value={form.poNumber}
-                  onChange={selectPO}
-                  placeholder={eligiblePOs.length ? 'Select an approved PO' : 'No approved POs yet'}
-                />
-              </div>
-            </div>
-            <div className="git-inline-row">
-              <label className="git-inline-label">Order confirmed on</label>
-              <div className="git-inline-value">
-                <input className="line-input" type="date" value={form.orderConfirmationDate} onChange={e => setForm(f => ({ ...f, orderConfirmationDate: e.target.value }))} />
-              </div>
-            </div>
-            <div className="git-inline-row">
-              <label className="git-inline-label">Supplier confirmation ref.</label>
-              <div className="git-inline-value">
-                <input className="line-input" value={form.orderConfirmationRef} onChange={e => setForm(f => ({ ...f, orderConfirmationRef: e.target.value }))} placeholder="Supplier's order/booking reference" />
               </div>
             </div>
             <div className="git-inline-row">
@@ -684,8 +787,9 @@ export default function GoodsInTransitPage() {
             <thead>
               <tr>
                 <th style={{ width: 28 }}>#</th>
+                <th style={{ width: 110 }}>Order No</th>
                 <th style={{ width: 90 }}>Code</th>
-                <th>Description</th>
+                <th>Item</th>
                 <th style={{ width: 70 }}>Unit</th>
                 <th style={{ width: 80 }}>Ordered</th>
                 <th style={{ width: 90 }}>Prev. Tracked</th>
@@ -693,16 +797,37 @@ export default function GoodsInTransitPage() {
                 <th style={{ width: 80 }}>Balance</th>
                 <th style={{ width: 100, textAlign: 'right' }}>Value</th>
                 <th>Remarks</th>
+                <th style={{ width: 32 }}></th>
               </tr>
             </thead>
             <tbody>
               {form.lines.map((l, idx) => {
                 const balance = Math.max(0, l.orderedQty - l.previouslyTracked - (l.inTransitQty || 0));
+                const supplierPOs = eligiblePOs.filter(p => p.supplierId === form.supplierId);
+                const linePO = eligiblePOs.find(p => p.id === l.poId);
+                const itemOptions = linePO
+                  ? linePO.lines.filter(pl => pl.description.trim() && !form.lines.some(fl => fl.id !== l.id && fl.poId === linePO.id && fl.itemId === pl.itemId))
+                  : [];
                 return (
                   <tr key={l.id}>
                     <td className="git-cell-muted">{idx + 1}</td>
+                    <td>
+                      <Dropdown
+                        options={supplierPOs.map(p => p.poNumber)}
+                        value={l.poNumber}
+                        onChange={v => setLineOrder(l.id, v)}
+                        placeholder={form.supplierId ? (supplierPOs.length ? 'Select order' : 'No open orders') : 'Pick supplier first'}
+                      />
+                    </td>
                     <td className="git-cell-muted">{l.code || '—'}</td>
-                    <td className="git-cell-muted">{l.description}</td>
+                    <td>
+                      <Dropdown
+                        options={itemOptions.map(pl => pl.description)}
+                        value={l.description}
+                        onChange={v => setLineItem(l.id, v)}
+                        placeholder={l.poId ? (itemOptions.length ? 'Select item' : 'No items left on this order') : 'Pick an order first'}
+                      />
+                    </td>
                     <td className="git-cell-muted">{l.unit || '—'}</td>
                     <td className="git-cell-muted">{l.orderedQty}</td>
                     <td className="git-cell-muted">{l.previouslyTracked}</td>
@@ -710,11 +835,12 @@ export default function GoodsInTransitPage() {
                     <td className="git-cell-muted">{balance}</td>
                     <td className="git-cell-strong" style={{ textAlign: 'right' }}>{money(lineValue(l))}</td>
                     <td><input className="git-mini-input" style={{ width: '100%' }} value={l.remarks} onChange={e => setLineField(l.id, 'remarks', e.target.value)} placeholder="Optional" /></td>
+                    <td><button className="git-action-btn danger" onClick={() => removeLine(l.id)} title="Remove"><i className="fa-solid fa-xmark" /></button></td>
                   </tr>
                 );
               })}
               {form.lines.length === 0 && (
-                <tr><td colSpan={10} className="git-empty-row">Pick a PO above to bring in its items</td></tr>
+                <tr><td colSpan={12} className="git-empty-row">Pick a supplier above, then add items from their open orders</td></tr>
               )}
             </tbody>
           </table>
@@ -772,8 +898,7 @@ export default function GoodsInTransitPage() {
           <div className="gitprint-box-header"><i className="fa-solid fa-file-lines" /> Shipment Information</div>
           <div className="gitprint-box-body">
             <div className="gitprint-info-row"><span className="gitprint-label">Shipment No:</span><span className="gitprint-value">{form.gitNumber}</span></div>
-            <div className="gitprint-info-row"><span className="gitprint-label">Against PO:</span><span className="gitprint-value">{form.poNumber || '—'}</span></div>
-            <div className="gitprint-info-row"><span className="gitprint-label">Confirmation Ref:</span><span className="gitprint-value">{form.orderConfirmationRef || '—'}</span></div>
+            <div className="gitprint-info-row"><span className="gitprint-label">Order(s):</span><span className="gitprint-value">{[...new Set(form.lines.map(l => l.poNumber).filter(Boolean))].join(', ') || '—'}</span></div>
           </div>
         </div>
 
@@ -792,13 +917,14 @@ export default function GoodsInTransitPage() {
         <div className="gitprint-section-title"><i className="fa-solid fa-box" /> Items In This Shipment</div>
         <table className="gitprint-table">
           <colgroup>
-            <col style={{ width: '4%' }} /><col style={{ width: '10%' }} /><col style={{ width: '27%' }} />
-            <col style={{ width: '7%' }} /><col style={{ width: '10%' }} /><col style={{ width: '12%' }} />
-            <col style={{ width: '10%' }} /><col style={{ width: '9%' }} /><col style={{ width: '11%' }} />
+            <col style={{ width: '4%' }} /><col style={{ width: '9%' }} /><col style={{ width: '9%' }} /><col style={{ width: '22%' }} />
+            <col style={{ width: '6%' }} /><col style={{ width: '8%' }} /><col style={{ width: '10%' }} />
+            <col style={{ width: '9%' }} /><col style={{ width: '9%' }} /><col style={{ width: '14%' }} />
           </colgroup>
           <thead>
             <tr>
               <th className="gitprint-center">#</th>
+              <th>Order No</th>
               <th>Code</th>
               <th>Description</th>
               <th className="gitprint-center">Unit</th>
@@ -810,9 +936,10 @@ export default function GoodsInTransitPage() {
             </tr>
           </thead>
           <tbody>
-            {form.lines.map((l, idx) => (
+            {form.lines.filter(l => l.description.trim()).map((l, idx) => (
               <tr key={l.id}>
                 <td className="gitprint-center">{idx + 1}</td>
+                <td>{l.poNumber || '—'}</td>
                 <td>{l.code || '—'}</td>
                 <td className="gitprint-desc">{l.description}</td>
                 <td className="gitprint-center">{l.unit || '—'}</td>

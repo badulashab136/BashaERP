@@ -75,8 +75,11 @@ interface PORef {
   lines: POLineRef[];
 }
 
-interface GITLineRef { itemId: string; inTransitQty: number; }
-interface GITRef { id: string; gitNumber: string; poId: string; status: string; warehouseId: string; lines: GITLineRef[]; }
+interface GITLineRef { itemId: string; inTransitQty: number; poId?: string; }
+// poId is optional here: newer shipments carry their order reference per line
+// (since one shipment can now consolidate several orders) instead of on the
+// shipment header. Older shipments saved before that still have it below.
+interface GITRef { id: string; gitNumber: string; poId?: string; status: string; warehouseId: string; lines: GITLineRef[]; }
 
 const GRN_STORAGE = 'ksa_erp_grns_v1';
 const PO_STORAGE = 'ksa_erp_purchase_orders_v1';
@@ -354,7 +357,12 @@ export default function GRNPage() {
     const git = loadGIT(gitId);
     if (!git) return;
     const pos = loadEligiblePOs();
-    const po = pos.find(p => p.id === git.poId);
+    // Prefer the shipment's own header poId (older shipments); fall back to
+    // the first line's order reference (shipments saved under the newer,
+    // per-line order model — "Create GRN" there only appears for a shipment
+    // whose lines all share one order, so the first line's is every line's).
+    const sourcePoId = git.poId || git.lines.find(l => l.poId)?.poId;
+    const po = pos.find(p => p.id === sourcePoId);
     if (!po) return;
     appliedGitParam.current = true;
     setEligiblePOs(pos);

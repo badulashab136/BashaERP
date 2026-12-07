@@ -251,8 +251,11 @@ function loadLinkedShipments(poId: string): LinkedDoc[] {
     if (raw) {
       const data = JSON.parse(raw);
       if (Array.isArray(data)) {
-        return data.filter((g: any) => g.poId === poId)
-          .map((g: any) => ({ id: g.id, number: g.gitNumber, date: g.expectedArrivalDate || g.orderConfirmationDate, status: g.status }));
+        // A shipment can now consolidate several orders, so the order reference
+        // lives per line (g.lines[].poId) rather than on the shipment itself —
+        // fall back to the old header-level g.poId for shipments saved before that.
+        return data.filter((g: any) => g.poId === poId || (Array.isArray(g.lines) && g.lines.some((l: any) => l.poId === poId)))
+          .map((g: any) => ({ id: g.id, number: g.gitNumber, date: g.expectedArrivalDate || g.loadingDate, status: g.status }));
       }
     }
   } catch {}
