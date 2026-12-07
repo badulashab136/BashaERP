@@ -428,7 +428,7 @@
     justify-content: space-between;
     align-items: center;
     font-size: 12px;
-    font-weight: 700;
+    font-weight: 400;
     color: var(--bm-primary);
     flex-shrink: 0;
 }
