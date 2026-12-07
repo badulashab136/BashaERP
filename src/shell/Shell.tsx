@@ -297,6 +297,9 @@ export function Shell() {
     if (key === 'company') {
       navigate('/company');
     }
+    if (key === 'accounts') {
+      navigate('/accounts');
+    }
   }
 
   const q = filter.toLowerCase();

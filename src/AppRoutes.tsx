@@ -1,6 +1,7 @@
 import { Route, Routes } from 'react-router-dom';
 import { Shell } from './shell/Shell';
 import { CompanyProfileConnected } from './company/CompanyProfileConnected';
+import { ChartOfAccountsConnected } from './accounts/ChartOfAccountsConnected';
 
 // All page content has been removed for now ("remove all the content except
 // sidebar" — we're rebuilding from scratch). Every URL under the Shell just
@@ -15,6 +16,7 @@ export function AppRoutes() {
     <Routes>
       <Route element={<Shell />}>
         <Route path="company" element={<CompanyProfileConnected />} />
+        <Route path="accounts" element={<ChartOfAccountsConnected />} />
         <Route path="*" element={null} />
       </Route>
     </Routes>
