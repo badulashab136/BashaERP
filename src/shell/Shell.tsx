@@ -140,6 +140,7 @@ const GROUPS: SbGroup[] = [
     sections: [{ items: [
       { key: 'company',   title: 'Company Profile',   icon: 'fa-building'       },
       { key: 'businessmasters', title: 'Business Masters', icon: 'fa-address-book' },
+      { key: 'importdata', title: 'Import Data', icon: 'fa-file-import' },
       { key: 'accounts',     title: 'Chart of Accounts',  icon: 'fa-book'           },
     ] }],
   },
