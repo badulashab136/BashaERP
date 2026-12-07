@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { supabase } from '../lib/supabase';
 import './companyProfile.css';
 
 interface Branch {
@@ -77,6 +78,137 @@ const DEFAULT_BRANCHES: Branch[] = [
 
 const STORAGE_KEY = 'erp_company_profile';
 
+// --- Supabase <-> ProfileFields mapping (used only when a companyId is
+// supplied — i.e. when this page is reached from inside the signed-in app
+// at /company, not the standalone no-login /company-profile route). ---
+
+function fyToDate(fy: string): string {
+  const year = new Date().getFullYear();
+  const month = fy === '01-April' ? '04' : fy === '01-July' ? '07' : '01';
+  return `${year}-${month}-01`;
+}
+
+function dateToFy(dateStr: string | null | undefined): string {
+  if (!dateStr) return '01-January';
+  const month = dateStr.slice(5, 7);
+  if (month === '04') return '01-April';
+  if (month === '07') return '01-July';
+  return '01-January';
+}
+
+function splitContact(contact: string): { phone: string; email: string } {
+  const parts = contact.split('|').map((s) => s.trim());
+  return { phone: parts[0] || '', email: parts[1] || '' };
+}
+
+function joinContact(phone: string | null | undefined, email: string | null | undefined): string {
+  const p = phone?.trim();
+  const e = email?.trim();
+  if (p && e) return `${p} | ${e}`;
+  return p || e || '';
+}
+
+// Loose shape of the row we read back from `companies` / `branches` — only
+// the columns this page reads or writes.
+interface CompanyRow {
+  name_en?: string | null;
+  name_ar?: string | null;
+  cr_number?: string | null;
+  unified_number?: string | null;
+  vat_number?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  spl_short_code?: string | null;
+  building_no?: string | null;
+  postal_code?: string | null;
+  street_name?: string | null;
+  district?: string | null;
+  city?: string | null;
+  street_name_ar?: string | null;
+  district_ar?: string | null;
+  city_ar?: string | null;
+  fiscal_year_start?: string | null;
+  period_lock_date?: string | null;
+  bank_name?: string | null;
+  swift_code?: string | null;
+  iban?: string | null;
+  zatca_phase2_enabled?: boolean | null;
+  vat_standard_15?: boolean | null;
+  vat_zero_rated?: boolean | null;
+  vat_exempt?: boolean | null;
+  prefix_po?: string | null;
+  prefix_grn?: string | null;
+  prefix_invoice?: string | null;
+  logo_url?: string | null;
+}
+
+function rowToProfile(row: CompanyRow): ProfileFields {
+  return {
+    nameEn: row.name_en || '',
+    nameAr: row.name_ar || '',
+    cr: row.cr_number || '',
+    u700: row.unified_number || '',
+    vat: row.vat_number || '',
+    contact: joinContact(row.phone, row.email),
+    spl: row.spl_short_code || '',
+    bldg: row.building_no || '',
+    postal: row.postal_code || '',
+    stEn: row.street_name || '',
+    distEn: row.district || '',
+    cityEn: row.city || '',
+    stAr: row.street_name_ar || '',
+    distAr: row.district_ar || '',
+    cityAr: row.city_ar || '',
+    fy: dateToFy(row.fiscal_year_start),
+    lock: row.period_lock_date || '',
+    bank: row.bank_name || '',
+    swift: row.swift_code || '',
+    iban: row.iban || '',
+    z2: row.zatca_phase2_enabled ?? true,
+    v15: row.vat_standard_15 ?? true,
+    v0: row.vat_zero_rated ?? true,
+    vex: row.vat_exempt ?? true,
+    pfxPo: row.prefix_po || 'PO-',
+    pfxGrn: row.prefix_grn || 'GRN-',
+    pfxInv: row.prefix_invoice || 'INV-',
+  };
+}
+
+function profileToRow(p: ProfileFields, logoUrl: string): CompanyRow {
+  const { phone, email } = splitContact(p.contact);
+  return {
+    name_en: p.nameEn.trim(),
+    name_ar: p.nameAr.trim() || null,
+    cr_number: p.cr.trim() || null,
+    unified_number: p.u700.trim() || null,
+    vat_number: p.vat.trim() || null,
+    phone: phone || null,
+    email: email || null,
+    spl_short_code: p.spl.trim() || null,
+    building_no: p.bldg.trim() || null,
+    postal_code: p.postal.trim() || null,
+    street_name: p.stEn.trim() || null,
+    district: p.distEn.trim() || null,
+    city: p.cityEn.trim() || null,
+    street_name_ar: p.stAr.trim() || null,
+    district_ar: p.distAr.trim() || null,
+    city_ar: p.cityAr.trim() || null,
+    fiscal_year_start: fyToDate(p.fy),
+    period_lock_date: p.lock || null,
+    bank_name: p.bank.trim() || null,
+    swift_code: p.swift.trim() || null,
+    iban: p.iban.trim() || null,
+    zatca_phase2_enabled: p.z2,
+    vat_standard_15: p.v15,
+    vat_zero_rated: p.v0,
+    vat_exempt: p.vex,
+    prefix_po: p.pfxPo.trim() || null,
+    prefix_grn: p.pfxGrn.trim() || null,
+    prefix_invoice: p.pfxInv.trim() || null,
+    logo_url: logoUrl || null,
+  };
+}
+
 function buildPayload(profile: ProfileFields, branches: Branch[], logoUrl: string) {
   const bldg = profile.bldg.trim();
   const stEn = profile.stEn.trim();
@@ -119,20 +251,66 @@ function buildPayload(profile: ProfileFields, branches: Branch[], logoUrl: strin
   };
 }
 
-export function CompanyProfilePage() {
+interface CompanyProfilePageProps {
+  // When supplied (reached from inside the signed-in app at /company), the
+  // page loads from and saves to Supabase instead of localStorage.
+  companyId?: string;
+}
+
+export function CompanyProfilePage({ companyId }: CompanyProfilePageProps = {}) {
   const [tab, setTab] = useState<'profile' | 'letterhead'>('profile');
-  const [profile, setProfile] = useState<ProfileFields>(DEFAULT_PROFILE);
-  const [branches, setBranches] = useState<Branch[]>(DEFAULT_BRANCHES);
+  const [profile, setProfile] = useState<ProfileFields>(companyId ? { ...DEFAULT_PROFILE, nameEn: '', nameAr: '' } : DEFAULT_PROFILE);
+  const [branches, setBranches] = useState<Branch[]>(companyId ? [] : DEFAULT_BRANCHES);
   const [logoUrl, setLogoUrl] = useState('');
   const [lhBranch, setLhBranch] = useState('__HQ__');
-  const [savePill, setSavePill] = useState('KSA ZATCA Ready');
+  const [savePill, setSavePill] = useState(companyId ? 'Loading…' : 'KSA ZATCA Ready');
   const [auditStamp, setAuditStamp] = useState('Last Altered: USR-104 (07-12-2026)');
   const logoInputRef = useRef<HTMLInputElement>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Restore a previously saved profile from localStorage, the same way the
-  // original mockup did on DOMContentLoaded.
+  // Load — from Supabase when a companyId is supplied, otherwise restore a
+  // previously saved profile from localStorage the same way the original
+  // mockup did on DOMContentLoaded.
   useEffect(() => {
+    let active = true;
+
+    if (companyId) {
+      if (!supabase) {
+        setSavePill('Supabase not configured');
+        return;
+      }
+      (async () => {
+        const [companyRes, branchesRes] = await Promise.all([
+          supabase!.from('companies').select('*').eq('id', companyId).single(),
+          supabase!.from('branches').select('*').eq('company_id', companyId).order('branch_code'),
+        ]);
+        if (!active) return;
+        if (companyRes.error) {
+          console.error('company load error', companyRes.error);
+          setSavePill('Could not load');
+        } else {
+          setProfile(rowToProfile(companyRes.data as CompanyRow));
+          setLogoUrl((companyRes.data as CompanyRow).logo_url || '');
+          setSavePill('KSA ZATCA Ready');
+        }
+        if (!branchesRes.error && branchesRes.data) {
+          setBranches(
+            branchesRes.data.length
+              ? branchesRes.data.map((b: { branch_code: string | null; name_en: string | null; city: string | null; linked_godown: string | null }) => ({
+                  code: b.branch_code || '',
+                  name: b.name_en || '',
+                  city: b.city || '',
+                  godown: b.linked_godown || '',
+                }))
+              : [{ code: 'BR-01', name: '', city: '', godown: '' }],
+          );
+        }
+      })();
+      return () => {
+        active = false;
+      };
+    }
+
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return;
@@ -163,7 +341,9 @@ export function CompanyProfilePage() {
     } catch {
       // ignore malformed/absent saved profile
     }
-  }, []);
+    return undefined;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [companyId]);
 
   useEffect(() => () => {
     if (saveTimer.current) clearTimeout(saveTimer.current);
@@ -193,7 +373,50 @@ export function CompanyProfilePage() {
     r.readAsDataURL(f);
   }
 
-  function saveProfile() {
+  async function saveProfile() {
+    if (companyId) {
+      if (!supabase) {
+        setSavePill('Supabase not configured');
+        return;
+      }
+      if (!profile.nameEn.trim()) {
+        setSavePill('Name required');
+        if (saveTimer.current) clearTimeout(saveTimer.current);
+        saveTimer.current = setTimeout(() => setSavePill('KSA ZATCA Ready'), 1800);
+        return;
+      }
+      const { error: updateErr } = await supabase.from('companies').update(profileToRow(profile, logoUrl)).eq('id', companyId);
+      const { error: deleteErr } = await supabase.from('branches').delete().eq('company_id', companyId);
+      let insertErr = null;
+      if (!deleteErr && branches.length) {
+        const rows = branches
+          .filter((b) => b.name.trim() || b.code.trim())
+          .map((b) => ({
+            company_id: companyId,
+            name_en: b.name.trim() || b.code.trim() || 'Branch',
+            branch_code: b.code.trim() || null,
+            city: b.city.trim() || null,
+            linked_godown: b.godown.trim() || null,
+          }));
+        if (rows.length) {
+          const { error } = await supabase.from('branches').insert(rows);
+          insertErr = error;
+        }
+      }
+      if (updateErr || deleteErr || insertErr) {
+        console.error('save error', updateErr, deleteErr, insertErr);
+        setSavePill('Save failed');
+      } else {
+        setSavePill('Saved ✓');
+      }
+      setAuditStamp(
+        'Last Altered: USR-104 (' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ')',
+      );
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+      saveTimer.current = setTimeout(() => setSavePill('KSA ZATCA Ready'), 1800);
+      return;
+    }
+
     const payload = buildPayload(profile, branches, logoUrl);
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
