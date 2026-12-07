@@ -700,6 +700,7 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
         </div>
       )}
 
+      {isParty && (
       <div className="bm-sec-box">
         <div className="bm-sec-head">
           <span>Multiple Addresses &amp; Contacts (Head Office · Factory · Site · Project · Delivery)</span>
@@ -755,6 +756,7 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
           </table>
         </div>
       </div>
+      )}
             </div>
             <div className="bm-modal-foot">
               <span className={`bm-pill-status${badge.saved ? ' bm-saved' : ''}`}>{badge.text}</span>
