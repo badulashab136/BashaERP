@@ -517,6 +517,9 @@
     align-items: center;
     font-size: 9.5px;
     color: var(--cp-muted);
+    margin-top: auto; /* when the shell is stretched taller than its content
+                          (embedded, full-height), pin this to the bottom
+                          instead of leaving blank space below it */
 }
 
 @media print {
