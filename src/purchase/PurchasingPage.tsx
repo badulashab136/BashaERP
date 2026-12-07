@@ -442,8 +442,23 @@ function POTab({ companyId, docs, suppliers, stockItems, warehouses, creditorGro
       if (itemQuickLineIdx !== null) updateLine(itemQuickLineIdx, { code, nameEn, unit: payload.unit });
     } else {
       const { data } = await supabase.from('stock_items').insert(payload).select('id').single();
-      if (data && itemQuickLineIdx !== null) {
-        updateLine(itemQuickLineIdx, { itemId: (data as { id: string }).id, code, nameEn, unit: payload.unit, rate: payload.cost });
+      const newId = data ? (data as { id: string }).id : null;
+      if (newId) {
+        // Auto-create a default godown row so the item is visible in stock
+        // listings/pickers immediately, rather than only gaining one once a
+        // GRN is eventually posted against it (mirrors Import Data / Business
+        // Master's own "+ New Item" flow).
+        await supabase.from('stock_item_godowns').insert({
+          stock_item_id: newId,
+          name: 'Main Warehouse',
+          batch: null,
+          expiry: null,
+          qty: 0,
+          rate: payload.cost,
+        });
+      }
+      if (newId && itemQuickLineIdx !== null) {
+        updateLine(itemQuickLineIdx, { itemId: newId, code, nameEn, unit: payload.unit, rate: payload.cost });
       }
     }
     setItemQuickOpen(false);
