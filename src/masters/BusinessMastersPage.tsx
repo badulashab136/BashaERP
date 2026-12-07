@@ -184,6 +184,7 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
   const [form, setForm] = useState<LedgerFull>(blankForm('', ''));
   const [badge, setBadge] = useState<{ text: string; saved: boolean }>({ text: 'New Ledger', saved: false });
   const [audit, setAudit] = useState('Ready · TallyPrime Ledger Master');
+  const [modalOpen, setModalOpen] = useState(false);
 
   const [search, setSearch] = useState('');
   const [filterGroup, setFilterGroup] = useState('All');
@@ -234,7 +235,7 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
         setLedgers(full);
         setLoading(false);
         if (full.length) {
-          loadLedgerInto(full[0]);
+          loadLedgerInto(full[0], false);
         } else {
           setForm(blankForm('LDG-101', gList.find((g) => g.nameEn === 'Sundry Debtors')?.id || gList[0]?.id || ''));
         }
@@ -247,16 +248,22 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [companyId]);
 
-  function loadLedgerInto(l: LedgerFull) {
+  function loadLedgerInto(l: LedgerFull, openModal = true) {
     setSelectedId(l.id);
     setForm({ ...l, addresses: l.addresses.map((a) => ({ ...a })) });
     setBadge({ text: `Editing · ${l.code}`, saved: false });
+    if (openModal) setModalOpen(true);
   }
 
   function newLedger() {
     setSelectedId(null);
     setBadge({ text: 'New Ledger', saved: false });
     setForm(blankForm(`LDG-${100 + ledgers.length + 1}`, groups.find((g) => g.nameEn === 'Sundry Debtors')?.id || groups[0]?.id || ''));
+    setModalOpen(true);
+  }
+
+  function closeModal() {
+    setModalOpen(false);
   }
 
   function onGroupChange(groupId: string) {
@@ -367,6 +374,7 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
     setForm(savedLedger);
     setBadge({ text: `Saved · ${savedLedger.code}`, saved: true });
     setAudit(`Saved ${savedLedger.code} (${savedLedger.nameEn}) at ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
+    setModalOpen(false);
   }
 
   async function deleteLedger(l: LedgerFull) {
@@ -408,7 +416,10 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
       <div className="bm-sec-box">
         <div className="bm-sec-head">
           <span>Ledger Directory ({filteredLedgers.length} Accounts)</span>
-          <span className="bm-ar">سجل الحسابات</span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <span style={{ fontWeight: 500, color: 'var(--bm-muted)', fontSize: '9.5px' }}>{audit}</span>
+            <button type="button" className="bm-btn bm-primary bm-xs" onClick={newLedger}>+ New Ledger</button>
+          </div>
         </div>
         <div className="bm-filter-row">
           <div className="bm-f-grp">
@@ -488,10 +499,18 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
         </div>
       </div>
 
+      {modalOpen && (
+        <div className="bm-modal-bg" onClick={(e) => e.target === e.currentTarget && closeModal()}>
+          <div className="bm-modal-box">
+            <div className="bm-modal-head">
+              <span>{selectedId ? `Ledger Alteration · ${form.code}` : 'Ledger Creation (TallyPrime)'}</span>
+              <button type="button" className="bm-modal-close" onClick={closeModal}>✕</button>
+            </div>
+            <div className="bm-modal-body">
       <div className="bm-grid-2">
         <div className="bm-sec-box">
           <div className="bm-sec-head">
-            <span>{selectedId ? `Ledger Alteration · ${form.code}` : 'Ledger Creation (TallyPrime)'}</span>
+            <span>Core Ledger Details</span>
             <span className="bm-ar">بيانات الحساب</span>
           </div>
           <div className="bm-sec-body">
@@ -736,16 +755,17 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
           </table>
         </div>
       </div>
-
-      <div className="bm-foot-bar" style={{ display: 'none' }} />
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '2px 2px 0' }}>
-        <span style={{ fontSize: '9.5px', color: 'var(--bm-muted)' }}>{audit}</span>
-        <div className="bm-action-cluster">
-          <span className={`bm-pill-status${badge.saved ? ' bm-saved' : ''}`}>{badge.text}</span>
-          <button type="button" className="bm-btn" onClick={newLedger}>+ New Ledger</button>
-          <button type="button" className="bm-btn bm-primary" onClick={saveLedger}>Save Ledger</button>
+            </div>
+            <div className="bm-modal-foot">
+              <span className={`bm-pill-status${badge.saved ? ' bm-saved' : ''}`}>{badge.text}</span>
+              <div className="bm-action-cluster">
+                <button type="button" className="bm-btn" onClick={closeModal}>Cancel</button>
+                <button type="button" className="bm-btn bm-primary" onClick={saveLedger}>Save Ledger</button>
+              </div>
+            </div>
+          </div>
         </div>
-      </div>
+      )}
     </>
   );
 }
