@@ -427,7 +427,7 @@ function POTab({ companyId, docs, suppliers, stockItems, warehouses, creditorGro
       <div className="pur-sec-box pur-dir-box">
         <div className="pur-sec-head">
           <span>Purchase Orders · {filtered.length}</span>
-          <button type="button" className="pur-btn pur-primary pur-xs" onClick={openNew}>
+          <button type="button" className="pur-btn pur-primary" onClick={openNew}>
             + New Purchase Order
           </button>
         </div>
@@ -848,7 +848,7 @@ function GITTab({ companyId, docs, approvedPOs, reload }: GITTabProps) {
       <div className="pur-sec-box pur-dir-box">
         <div className="pur-sec-head">
           <span>Goods In Transit · {docs.length}</span>
-          <button type="button" className="pur-btn pur-primary pur-xs" onClick={openNew}>
+          <button type="button" className="pur-btn pur-primary" onClick={openNew}>
             + New Shipment
           </button>
         </div>
@@ -1124,7 +1124,7 @@ function GRNTab({ companyId, docs, approvedPOs, reload }: GRNTabProps) {
       <div className="pur-sec-box pur-dir-box">
         <div className="pur-sec-head">
           <span>Goods Receipt Notes · {docs.length}</span>
-          <button type="button" className="pur-btn pur-primary pur-xs" onClick={openNew}>
+          <button type="button" className="pur-btn pur-primary" onClick={openNew}>
             + New GRN
           </button>
         </div>
@@ -1378,7 +1378,7 @@ function PINVTab({ companyId, docs, approvedPOs, reload }: PINVTabProps) {
       <div className="pur-sec-box pur-dir-box">
         <div className="pur-sec-head">
           <span>Purchase Invoices · {docs.length}</span>
-          <button type="button" className="pur-btn pur-primary pur-xs" onClick={openNew}>
+          <button type="button" className="pur-btn pur-primary" onClick={openNew}>
             + New Purchase Invoice
           </button>
         </div>

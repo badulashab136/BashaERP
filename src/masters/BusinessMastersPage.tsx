@@ -489,7 +489,7 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
           <span>Ledger Directory ({filteredLedgers.length} Accounts)</span>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span style={{ fontWeight: 500, color: 'var(--bm-muted)', fontSize: '9.5px' }}>{audit}</span>
-            <button type="button" className="bm-btn bm-primary bm-xs" onClick={newLedger}>+ New Ledger</button>
+            <button type="button" className="bm-btn bm-primary" onClick={newLedger}>+ New Ledger</button>
           </div>
         </div>
         <div className="bm-filter-row">
@@ -1335,7 +1335,7 @@ function StockMasterTab({ companyId }: StockMasterTabProps) {
           <span>Stock Item Master Directory ({filteredItems.length} Items)</span>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <span style={{ fontWeight: 500, color: 'var(--bm-muted)', fontSize: '9.5px' }}>{audit}</span>
-            <button type="button" className="bm-btn bm-primary bm-xs" onClick={newItem}>+ New Item</button>
+            <button type="button" className="bm-btn bm-primary" onClick={newItem}>+ New Item</button>
           </div>
         </div>
         <div className="bm-filter-row">
