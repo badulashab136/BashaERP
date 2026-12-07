@@ -168,6 +168,7 @@
 .cp-main-grid {
     display: grid;
     grid-template-columns: 1.45fr 1fr;
+    align-items: start;
     gap: 10px;
     padding: 10px 12px;
     background: #f8fafc;

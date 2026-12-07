@@ -466,13 +466,8 @@ export function Shell() {
           </nav>
 
           <div className="sidebar-footer">
-            {company?.logoUrl && (
-              <img src={company.logoUrl} alt={`${company.name} logo`} className="sidebar-company-logo" />
-            )}
-            <div className="sidebar-footer-row">
-              <span className="sidebar-foot-text">KSA 15% VAT</span>
-              <span className="vat-pill">ZATCA</span>
-            </div>
+            <span className="sidebar-foot-text">KSA 15% VAT</span>
+            <span className="vat-pill">ZATCA</span>
           </div>
         </aside>
 
