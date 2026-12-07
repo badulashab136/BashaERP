@@ -70,18 +70,10 @@ interface SbGroup {
   sections: SbSection[];
 }
 
-// Rebuilding the sidebar group by group — Masters added back first.
-const GROUPS: SbGroup[] = [
-  {
-    key: 'masters', label: 'Masters', icon: 'fa-database',
-    sections: [{ items: [
-      { key: 'company',   title: 'Company Profile',   icon: 'fa-building'       },
-      { key: 'businessmasters', title: 'Business Masters', icon: 'fa-address-book' },
-      { key: 'importdata', title: 'Import Data', icon: 'fa-file-import' },
-      { key: 'accounts',     title: 'Chart of Accounts',  icon: 'fa-book'           },
-    ] }],
-  },
-];
+// Kept blank intentionally — a new sidebar structure will be built from here.
+// All screens still exist in SCREENS/routes above and are reachable by direct
+// URL; only the sidebar navigation is empty.
+const GROUPS: SbGroup[] = [];
 
 function todayStr() {
   const d = new Date();
