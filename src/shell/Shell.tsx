@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider';
 import { useCompany } from '../company/CompanyContext';
 import { canSeeScreen, roleLabel } from '../lib/permissions';
@@ -57,10 +57,10 @@ const SCREENS: Record<string, ScreenMeta> = {
 };
 
 // ── Sidebar groups ─────────────────────────────────────────────────────────────
-// A group is a top-level, collapsible sidebar section (Masters, Sales, …). Most
-// groups are one flat list of screens (a single unlabeled section); a long
-// group like Sales is split into a few labeled sub-sections so it doesn't read
-// as one undifferentiated wall of links once expanded.
+// A group is a top-level, collapsible sidebar section. Most groups are one flat
+// list of screens (a single unlabeled section); a long group like Sales is
+// split into a few labeled sub-sections so it doesn't read as one
+// undifferentiated wall of links once expanded.
 interface SbItem { key: string; title: string; icon: string }
 interface SbSection { label?: string; items: SbItem[] }
 interface SbGroup {
@@ -70,15 +70,27 @@ interface SbGroup {
   sections: SbSection[];
 }
 
-// Cleared again at the user's request — every page/route still works by
-// direct URL; only the menu listing them is empty.
-const GROUPS: SbGroup[] = [];
-/* previous content (restorable from git history, commit 8afd889):
-const _OLD_GROUPS: SbGroup[] = [
+// New header + collapsible-sidebar look, per the uploaded design — same group
+// keys/screens as the previous menu, relabelled and reordered to match it
+// (Purchasing → Purchase, Dispatch → Despatch, Accounting → Transections,
+// Admin → Settings). "People" has no equivalent in the uploaded design and is
+// kept as an extra group so Org Chart / Internal Chat stay reachable from the
+// menu. Items are intentionally NOT wired to navigation yet (see openScreen
+// below) — this is the visual layout only, to review before it's linked up.
+const GROUPS: SbGroup[] = [
   {
     key: 'dashboard', label: 'Dashboard', icon: 'fa-gauge-high',
     sections: [{ items: [
       { key: 'dashboard', title: 'Dashboard', icon: 'fa-gauge-high' },
+    ] }],
+  },
+  {
+    key: 'masters', label: 'Masters', icon: 'fa-database',
+    sections: [{ items: [
+      { key: 'company', title: 'Company Profile', icon: 'fa-building' },
+      { key: 'businessmasters', title: 'Business Masters', icon: 'fa-address-book' },
+      { key: 'importdata', title: 'Import Data', icon: 'fa-file-import' },
+      { key: 'accounts', title: 'Chart of Accounts', icon: 'fa-book' },
     ] }],
   },
   {
@@ -98,7 +110,7 @@ const _OLD_GROUPS: SbGroup[] = [
     ],
   },
   {
-    key: 'purchasing', label: 'Purchasing', icon: 'fa-cart-shopping',
+    key: 'purchase', label: 'Purchase', icon: 'fa-cart-shopping',
     sections: [{ items: [
       { key: 'purchasing', title: 'Purchasing', icon: 'fa-cart-shopping' },
     ] }],
@@ -110,13 +122,13 @@ const _OLD_GROUPS: SbGroup[] = [
     ] }],
   },
   {
-    key: 'dispatch', label: 'Dispatch', icon: 'fa-truck-fast',
+    key: 'despatch', label: 'Despatch', icon: 'fa-truck-fast',
     sections: [{ items: [
       { key: 'dispatchmanagement', title: 'Dispatch Management', icon: 'fa-truck-fast' },
     ] }],
   },
   {
-    key: 'accounting', label: 'Accounting', icon: 'fa-percent',
+    key: 'transections', label: 'Transections', icon: 'fa-percent',
     sections: [{ items: [
       { key: 'vatreturn', title: 'VAT Return', icon: 'fa-percent' },
       { key: 'arapaging', title: 'AR/AP Aging', icon: 'fa-hourglass-half' },
@@ -132,33 +144,31 @@ const _OLD_GROUPS: SbGroup[] = [
     ] }],
   },
   {
-    key: 'admin', label: 'Admin', icon: 'fa-user-shield',
+    key: 'settings', label: 'Settings', icon: 'fa-user-shield',
     sections: [{ items: [
       { key: 'team', title: 'Team & Roles', icon: 'fa-user-shield' },
     ] }],
   },
-  {
-    key: 'masters', label: 'Masters', icon: 'fa-database',
-    sections: [{ items: [
-      { key: 'company',   title: 'Company Profile',   icon: 'fa-building'       },
-      { key: 'businessmasters', title: 'Business Masters', icon: 'fa-address-book' },
-      { key: 'importdata', title: 'Import Data', icon: 'fa-file-import' },
-      { key: 'accounts',     title: 'Chart of Accounts',  icon: 'fa-book'           },
-    ] }],
-  },
 ];
-*/
 
 function todayStr() {
   const d = new Date();
   return `${String(d.getDate()).padStart(2,'0')}-${String(d.getMonth()+1).padStart(2,'0')}-${d.getFullYear()}`;
 }
 
+// Sample notification feed — placeholder content only (no real alerts wired up
+// yet), kept here so the bell/popover has something to show while the menu
+// itself is still just a visual preview.
+const SAMPLE_NOTIFICATIONS = [
+  { title: 'Low Stock Alert · Safety Gloves', detail: '180 BOX left (Reorder level: 250 BOX)' },
+  { title: 'PO Approval Pending · PO-2026-0088', detail: 'Global Supplies LLC · SAR 16,445.00' },
+  { title: 'ZATCA Batch Synced', detail: 'All recent tax invoices cleared' },
+];
+
 // ── Shell ──────────────────────────────────────────────────────────────────────
 export function Shell() {
   const { session } = useAuth();
   const { company } = useCompany();
-  const navigate = useNavigate();
   const { pathname } = useLocation();
   const myRole = company?.role ?? null;
 
@@ -166,40 +176,27 @@ export function Shell() {
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ dashboard: true });
   const [accordion,  setAccordion]  = useState(true);
   const [filter,     setFilter]     = useState('');
+  const [notifOpen,  setNotifOpen]  = useState(false);
+  const [notifDot,   setNotifDot]   = useState(true);
 
-  // Phone-width layout: sidebar becomes an overlay drawer behind a hamburger
-  // toggle instead of the desktop fixed-width rail. Tracked via matchMedia
-  // (not just CSS) so the JS rendering itself — not only the width — changes:
-  // on a narrow screen the drawer always shows full labels, ignoring the
-  // desktop-only "mini" icon-rail toggle, since a popped-open icon-only
-  // drawer would be pointless.
-  //
-  // Second clause is a safety net for a phone whose browser is requesting the
-  // "Desktop site" (Chrome/Safari then report a forced-wide viewport, e.g.
-  // ~980px, even though it's still a touchscreen phone) — without it, such a
-  // phone falls through to the desktop fixed-width sidebar squeezed into a
-  // tiny column instead of the hamburger + drawer.
-  // No upper width bound on the touch clause: some "Desktop site" modes force
-  // a viewport well past 1024px (observed in practice), and a legitimate wide
-  // touchscreen (a large tablet/convertible with no hover) getting the mobile
-  // drawer is a far smaller cost than a phone getting the squeezed desktop rail.
+  // Auto-collapse to the icon-only rail on a phone-width / touch screen, so
+  // the fixed-width sidebar doesn't get squeezed. Tracked via matchMedia (not
+  // just CSS) for the same "Desktop site" reasons worked out earlier this
+  // session: some phone browsers report a forced-wide viewport even though
+  // they're still a touchscreen phone, so the touch clause has no upper width
+  // bound.
   const NARROW_QUERY = '(max-width: 760px), ((pointer: coarse) and (hover: none))';
-  const [isNarrow, setIsNarrow] = useState(() =>
-    typeof window !== 'undefined' && window.matchMedia(NARROW_QUERY).matches
-  );
-  // Mobile nav: a bottom tab bar (Dashboard/Sales/Purchasing/Inventory/More),
-  // each tab either navigating straight to its one screen or — for a group
-  // with several screens — opening a bottom sheet listing them. `sheetFor`
-  // holds the open sheet's group key, or the literal 'more' for the sheet
-  // listing every group not on the bar, or null when no sheet is open.
-  const [sheetFor, setSheetFor] = useState<string | null>(null);
   useEffect(() => {
     const mq = window.matchMedia(NARROW_QUERY);
-    const onChange = () => setIsNarrow(mq.matches);
+    const onChange = (e: MediaQueryListEvent | MediaQueryList) => {
+      if (e.matches) setMini(true);
+    };
+    onChange(mq);
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const effectiveMini = mini && !isNarrow;
+  const effectiveMini = mini;
 
   // Nav groups filtered to what this role may see — a section with no visible
   // items is dropped, and a group left with no sections is dropped entirely.
@@ -232,7 +229,6 @@ export function Shell() {
 
   async function handleSync() {
     setSyncing(true);
-    // Trigger a page-level reload of data by dispatching a custom event
     window.dispatchEvent(new CustomEvent('erp:sync'));
     await new Promise(r => setTimeout(r, 800));
     setLastSync(new Date());
@@ -259,8 +255,8 @@ export function Shell() {
   }
 
   // Whichever group holds the screen we're currently on should always be open —
-  // otherwise navigating straight to a URL (or a page refresh) could land you
-  // on a screen whose own group is collapsed in the sidebar.
+  // otherwise landing on a URL (or a page refresh) could land you on a screen
+  // whose own group is collapsed in the sidebar.
   useEffect(() => {
     if (!currentScreenKey) return;
     const owner = visibleGroups.find((g) => g.sections.some((s) => s.items.some((it) => it.key === currentScreenKey)));
@@ -285,290 +281,142 @@ export function Shell() {
     setOpenGroups(next);
   }
 
-  function openScreen(key: string) {
-    const s = SCREENS[key];
-    if (s?.to) navigate(s.to);
-    setSheetFor(null); // close any open mobile sheet after picking a screen; harmless on desktop
+  // NOT wired to navigation yet, on purpose — this pass is the visual layout
+  // only ("keep as text first, we'll build later"). Clicking a menu item just
+  // opens/highlights it in the sidebar; it does not change the page. Whatever
+  // screen is already open (via direct URL) keeps rendering in <Outlet/>.
+  function selectScreen(key: string) {
+    const owner = visibleGroups.find((g) => g.sections.some((s) => s.items.some((it) => it.key === key)));
+    if (owner) {
+      setOpenGroups((prev) => (accordion ? { [owner.key]: true } : { ...prev, [owner.key]: true }));
+    }
   }
 
   const q = filter.toLowerCase();
 
-  // Flat list of every visible screen, used by the narrow icon rail (mini
-  // mode) where there's no room for group/section labels.
+  // Flat list of every visible screen, used by the icon-only rail (mini mode)
+  // where there's no room for group/section labels.
   const flatItems = visibleGroups.flatMap((g) => g.sections.flatMap((s) => s.items));
 
-  // ── Mobile bottom tab bar ──────────────────────────────────────────────────
-  // Four groups get their own tab; everything else lives under "More" —
-  // modelled on a consumer app's bottom nav (Papa John's Home/Order/Deals/
-  // Account) rather than the desktop's left-hand rail.
-  const BOTTOM_TAB_KEYS = ['dashboard', 'sales', 'purchasing', 'inventory'];
-  const bottomGroups = BOTTOM_TAB_KEYS
-    .map((k) => visibleGroups.find((g) => g.key === k))
-    .filter((g): g is SbGroup => !!g);
-  const moreGroups = visibleGroups.filter((g) => !BOTTOM_TAB_KEYS.includes(g.key));
-
-  const ownerGroupKey = currentScreenKey
-    ? visibleGroups.find((g) => g.sections.some((s) => s.items.some((it) => it.key === currentScreenKey)))?.key
-    : undefined;
-  const activeBottomTab = ownerGroupKey
-    ? (BOTTOM_TAB_KEYS.includes(ownerGroupKey) ? ownerGroupKey : 'more')
-    : undefined;
-
-  function handleBottomTabTap(groupKey: string) {
-    const group = bottomGroups.find((g) => g.key === groupKey);
-    if (!group) return;
-    const items = group.sections.flatMap((s) => s.items);
-    if (items.length === 1) {
-      openScreen(items[0].key);
-    } else {
-      setSheetFor(groupKey);
-    }
-  }
-
-  // ── Mobile floating action button ──────────────────────────────────────────
-  // A single primary "create" shortcut that floats above the bottom tab bar,
-  // contextual to whichever transaction screen is currently open (Vyapar-style
-  // "Add New Sale" button) — hidden on screens with no single obvious "new"
-  // action (Dashboard, reports, masters, read-only views).
-  const FAB_TARGETS: Record<string, string> = {
-    salesorder: 'New Sales Order',
-    deliverynote: 'New Delivery Note',
-    salesinvoice: 'New Sales Invoice',
-    creditnote: 'New Credit Note',
-    purchaseorder: 'New Purchase Order',
-    grn: 'New GRN',
-    purchaseinvoice: 'New Purchase Invoice',
-  };
-  const fabLabel = currentScreenKey ? FAB_TARGETS[currentScreenKey] : undefined;
-  function handleFabTap() {
-    if (!currentScreenKey) return;
-    const s = SCREENS[currentScreenKey];
-    if (s?.to) navigate(`${s.to}?new=1`);
-  }
-
-  // Shared footer block (role, email, sync) — shown at the bottom of the
-  // desktop rail, and reused inside the mobile "More" sheet where it stands
-  // in for an "Account" tab.
-  const footerBlock = (
-    <>
-      <div className="sb-sync-row">
-        <span className="sb-sync-label">
-          <i className="fas fa-circle sb-sync-dot"></i>
-          Last sync: {syncAge}
-        </span>
-        <button
-          className={`sb-sync-btn${syncing ? ' spinning' : ''}`}
-          onClick={handleSync}
-          title="Sync now"
-          disabled={syncing}
-        >
-          <i className="fas fa-rotate-right"></i>
-        </button>
-      </div>
-      <div className="sb-role-box">
-        <span className="sb-role-badge">{roleName}</span>
-      </div>
-      <div className="sb-meta-line">
-        <span title={session?.user.email ?? ''}>{session?.user.email ?? ''}</span>
-        <strong>{todayStr()}</strong>
-      </div>
-    </>
-  );
-
-  if (isNarrow) {
-    const sheetGroup = sheetFor && sheetFor !== 'more' ? bottomGroups.find((g) => g.key === sheetFor) : undefined;
-
-    return (
-      <div className="erp-shell erp-shell-mobile">
-        {/* ── Top brand bar ── */}
-        <div className="sb-mobile-topbar">
-          <div className="sb-mobile-brand">
-            <i className="fas fa-layer-group"></i>
-            <span>KSA ERP</span>
-          </div>
-        </div>
-
-        {/* ── Main content ── */}
-        <main className="sb-main sb-main-mobile">
-          <Outlet />
-        </main>
-
-        {/* ── Bottom sheet: a bottom-tab group with several screens, or "More" ── */}
-        {sheetFor && (
-          <>
-            <div className="sb-backdrop" onClick={() => setSheetFor(null)} />
-            <div className="sb-sheet">
-              <div className="sb-sheet-hdr">
-                <span>{sheetFor === 'more' ? 'More' : sheetGroup?.label}</span>
-                <button className="sb-sheet-close" onClick={() => setSheetFor(null)}>
-                  <i className="fas fa-xmark"></i>
-                </button>
-              </div>
-              <div className="sb-sheet-body">
-                {sheetFor === 'more' ? (
-                  <>
-                    <div className="sb-search-box sb-sheet-search">
-                      <i className="fas fa-search"></i>
-                      <input
-                        type="text"
-                        placeholder="Search screen..."
-                        value={filter}
-                        onChange={e => setFilter(e.target.value)}
-                      />
-                    </div>
-                    {moreGroups.map(group => {
-                      const sections = group.sections
-                        .map((s) => ({ ...s, items: s.items.filter((it) => !q || it.title.toLowerCase().includes(q)) }))
-                        .filter((s) => s.items.length > 0);
-                      if (q && sections.length === 0) return null;
-                      return (
-                        <div key={group.key} className="sb-sheet-group">
-                          <div className="sb-sheet-group-hdr">
-                            <i className={`fas ${group.icon}`}></i>
-                            <span>{group.label}</span>
-                          </div>
-                          {sections.map((section, i) => (
-                            <div key={section.label ?? i} className="sb-section">
-                              {section.label && <div className="sb-section-hdr">{section.label}</div>}
-                              <div className="sb-list">
-                                {section.items.map(item => (
-                                  <div
-                                    key={item.key}
-                                    className={`sb-link${currentScreenKey === item.key ? ' active' : ''}`}
-                                    onClick={() => openScreen(item.key)}
-                                  >
-                                    <i className={`fas ${item.icon} sb-link-icon`}></i>
-                                    <span>{item.title}</span>
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      );
-                    })}
-                    <div className="sb-sheet-footer">{footerBlock}</div>
-                  </>
-                ) : (
-                  sheetGroup?.sections.map((section, i) => (
-                    <div key={section.label ?? i} className="sb-section">
-                      {section.label && <div className="sb-section-hdr">{section.label}</div>}
-                      <div className="sb-list">
-                        {section.items.map(item => (
-                          <div
-                            key={item.key}
-                            className={`sb-link${currentScreenKey === item.key ? ' active' : ''}`}
-                            onClick={() => openScreen(item.key)}
-                          >
-                            <i className={`fas ${item.icon} sb-link-icon`}></i>
-                            <span>{item.title}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-          </>
-        )}
-
-        {/* ── Floating primary action button ── */}
-        {fabLabel && !sheetFor && (
-          <button className="sb-fab" onClick={handleFabTap}>
-            <i className="fa-solid fa-plus"></i>
-            <span>{fabLabel}</span>
-          </button>
-        )}
-
-        {/* ── Bottom tab bar ── */}
-        <nav className="sb-bottom-tabbar">
-          {bottomGroups.map(group => (
-            <button
-              key={group.key}
-              className={`sb-bottom-tab${activeBottomTab === group.key ? ' active' : ''}`}
-              onClick={() => handleBottomTabTap(group.key)}
-            >
-              <i className={`fas ${group.icon}`}></i>
-              <span>{group.label}</span>
-            </button>
-          ))}
-          <button
-            className={`sb-bottom-tab${activeBottomTab === 'more' ? ' active' : ''}`}
-            onClick={() => setSheetFor('more')}
-          >
-            <i className="fas fa-ellipsis"></i>
-            <span>More</span>
-          </button>
-        </nav>
-      </div>
-    );
-  }
+  const currentMeta = currentScreenKey ? SCREENS[currentScreenKey] : undefined;
 
   return (
-    <div className="erp-shell">
-      {/* ── Sidebar (desktop rail) ── */}
-      <aside className={`sb${effectiveMini ? ' mini' : ''}`} id="sb">
-        <div>
-          {/* Top bar */}
-          <div className="sb-top">
-            <div className="sb-brand">
-              <i className="fas fa-layer-group"></i>
-              <span>KSA ERP</span>
-            </div>
-            <div className="sb-top-actions">
-              {!mini && (
-                <button className="sb-btn" title="Collapse / Expand All" onClick={toggleAllGroups}>
-                  <i className="fas fa-compress-alt"></i>
-                </button>
-              )}
-              <button
-                className="sb-btn"
-                title={mini ? 'Expand Sidebar' : 'Hide Sidebar (Narrow Rail)'}
-                onClick={() => setMini(m => !m)}
-              >
-                <i className={`fas ${mini ? 'fa-angles-right' : 'fa-angles-left'}`}></i>
+    <div className="erp-app-root">
+      {/* ── Top header bar ── */}
+      <header className="app-topbar">
+        <div className="app-title-group">
+          <button type="button" className="sidebar-toggle-btn" onClick={() => setMini(m => !m)} title="Toggle Sidebar">
+            <i className="fas fa-bars"></i>
+          </button>
+          <div className="icon-badge"><i className={`fas ${currentMeta?.icon ?? 'fa-gauge-high'}`}></i></div>
+          <span className="app-title-en">{currentMeta?.title ?? 'Overview'}</span>
+          <span className="app-title-dot">·</span>
+          <span className="app-title-ar">{currentMeta?.ar ?? 'نظرة عامة'}</span>
+          <span className="breadcrumb-tag">{currentMeta?.mod ?? 'Dashboard'}</span>
+        </div>
+
+        {company?.name && (
+          <div className="header-center-company" title="Active Company">
+            <i className="fas fa-building"></i>
+            <span className="header-company-en">{company.name}</span>
+          </div>
+        )}
+
+        <div className="header-right-cluster">
+          <div className="header-meta-chip" title="Current Date">
+            <i className="far fa-calendar-alt"></i>
+            <span>{todayStr()}</span>
+          </div>
+          <div className="header-meta-chip" title={session?.user.email ?? ''}>
+            <i className="far fa-id-badge"></i>
+            <span>{roleName}</span>
+          </div>
+          <div className="header-meta-chip" title="Last synced">
+            <i className="fas fa-circle" style={{ fontSize: 6, color: '#059669' }}></i>
+            <span>{syncAge}</span>
+          </div>
+          <button
+            className={`sb-sync-btn${syncing ? ' spinning' : ''}`}
+            onClick={handleSync}
+            title="Sync now"
+            disabled={syncing}
+          >
+            <i className="fas fa-rotate-right"></i>
+          </button>
+          <div className="notif-btn-wrap">
+            <button
+              type="button"
+              className="notif-icon-btn"
+              onClick={(e) => { e.stopPropagation(); setNotifOpen(o => !o); }}
+              title="Notifications"
+            >
+              <i className="far fa-bell"></i>
+              {notifDot && <span className="notif-badge-dot"></span>}
+            </button>
+            {notifOpen && (
+              <div className="notif-popover open">
+                <div className="notif-pop-head">
+                  <span>Notifications</span>
+                  <button type="button" onClick={() => setNotifDot(false)}>Clear dot</button>
+                </div>
+                {SAMPLE_NOTIFICATIONS.map((n) => (
+                  <div className="notif-pop-item" key={n.title}>
+                    <strong>{n.title}</strong>
+                    <span>{n.detail}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <div className="erp-shell">
+        {/* ── Sidebar ── */}
+        <aside className={`erp-sidebar${effectiveMini ? ' collapsed' : ''}`}>
+          <div className="sidebar-top-strip">
+            <span className="nav-group-title">ERP Menus · القوائم</span>
+            {!effectiveMini && (
+              <button className="sidebar-toggle-btn" title="Collapse / Expand All" onClick={toggleAllGroups}>
+                <i className="fas fa-compress-alt"></i>
               </button>
-            </div>
+            )}
+            <button className="sidebar-toggle-btn" title={mini ? 'Expand Sidebar' : 'Collapse Sidebar'} onClick={() => setMini(m => !m)}>
+              <i className={`fas ${mini ? 'fa-chevron-right' : 'fa-chevron-left'}`}></i>
+            </button>
           </div>
 
-          {/* Search + accordion toggle */}
           {!effectiveMini && (
-            <div className="sb-controls">
-              <div className="sb-search-box">
-                <i className="fas fa-search"></i>
+            <div className="sidebar-search-box">
+              <input
+                ref={filterRef}
+                type="text"
+                className="sidebar-search-input"
+                placeholder="Filter menus..."
+                value={filter}
+                onChange={e => setFilter(e.target.value)}
+              />
+              <label className="sb-mode-row">
                 <input
-                  ref={filterRef}
-                  type="text"
-                  placeholder="Search screen..."
-                  value={filter}
-                  onChange={e => setFilter(e.target.value)}
+                  type="checkbox"
+                  checked={accordion}
+                  onChange={e => setAccordion(e.target.checked)}
                 />
-              </div>
-              <div className="sb-mode-row">
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={accordion}
-                    onChange={e => setAccordion(e.target.checked)}
-                  />
-                  Auto-collapse others
-                </label>
-              </div>
+                Auto-collapse others
+              </label>
             </div>
           )}
 
-          {/* Groups — mini mode collapses everything to a flat icon-only rail */}
-          <nav className="sb-menu">
+          <nav className="sidebar-scroll">
             {effectiveMini ? (
               flatItems.map(item => (
                 <div
                   key={item.key}
-                  className={`sb-link sb-link-mini${currentScreenKey === item.key ? ' active' : ''}`}
-                  title={item.title}
-                  onClick={() => openScreen(item.key)}
+                  className={`nav-item${currentScreenKey === item.key ? ' active' : ''}`}
+                  data-tip={item.title}
+                  onClick={() => selectScreen(item.key)}
                 >
-                  <i className={`fas ${item.icon}`}></i>
+                  <i className={`fas ${item.icon} nav-icon`}></i>
                 </div>
               ))
             ) : (
@@ -581,60 +429,46 @@ export function Shell() {
                 if (q && sections.length === 0) return null;
                 const isOpen = q ? true : !!openGroups[group.key];
                 return (
-                  <div key={group.key} className={`sb-group${isOpen ? ' open' : ''}`}>
-                    <div className="sb-group-hdr" onClick={() => toggleGroup(group.key)}>
-                      <i className={`fas ${group.icon} sb-group-icon`}></i>
-                      <span>{group.label}</span>
-                      <i className={`fas fa-chevron-${isOpen ? 'down' : 'right'} sb-group-caret`} />
+                  <div key={group.key} className={`nav-group${isOpen ? '' : ' folded'}`} data-group={group.label}>
+                    <div className="nav-group-header" onClick={() => toggleGroup(group.key)}>
+                      <span className="nav-group-title"><i className={`fas ${group.icon}`} style={{ marginRight: 7 }}></i>{group.label}</span>
+                      <i className="fas fa-chevron-down nav-group-chevron"></i>
                     </div>
-                    {isOpen && (
-                      <div className="sb-sections">
-                        {sections.map((section, i) => (
-                          <div key={section.label ?? i} className="sb-section">
-                            {section.label && <div className="sb-section-hdr">{section.label}</div>}
-                            <div className="sb-list">
-                              {section.items.map(item => (
-                                <div
-                                  key={item.key}
-                                  className={`sb-link${currentScreenKey === item.key ? ' active' : ''}`}
-                                  onClick={() => openScreen(item.key)}
-                                >
-                                  <i className={`fas ${item.icon} sb-link-icon`}></i>
-                                  <span>{item.title}</span>
-                                </div>
-                              ))}
+                    <div className="nav-group-items">
+                      {sections.map((section, i) => (
+                        <div key={section.label ?? i} className="sb-section">
+                          {section.label && <div className="sb-section-hdr">{section.label}</div>}
+                          {section.items.map(item => (
+                            <div
+                              key={item.key}
+                              className={`nav-item${currentScreenKey === item.key ? ' active' : ''}`}
+                              data-tip={item.title}
+                              onClick={() => selectScreen(item.key)}
+                            >
+                              <i className={`fas ${item.icon} nav-icon`}></i>
+                              <div className="nav-label-wrap"><span className="nav-en">{item.title}</span></div>
                             </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
+                          ))}
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 );
               })
             )}
           </nav>
-        </div>
 
-        {/* Footer: role + user + date */}
-        {!effectiveMini && <div className="sb-foot">{footerBlock}</div>}
-        {effectiveMini && (
-          <div className="sb-foot sb-foot-mini" title={`${roleName} · ${session?.user.email ?? ''}`}>
-            <button
-              className={`sb-sync-btn${syncing ? ' spinning' : ''}`}
-              onClick={handleSync}
-              title="Sync now"
-              disabled={syncing}
-            >
-              <i className="fas fa-rotate-right"></i>
-            </button>
+          <div className="sidebar-footer">
+            <span className="sidebar-foot-text">KSA 15% VAT</span>
+            <span className="vat-pill">ZATCA</span>
           </div>
-        )}
-      </aside>
+        </aside>
 
-      {/* ── Main content ── */}
-      <main className="sb-main">
-        <Outlet />
-      </main>
+        {/* ── Main content ── */}
+        <main className="erp-content-area">
+          <Outlet />
+        </main>
+      </div>
     </div>
   );
 }
