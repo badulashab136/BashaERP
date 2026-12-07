@@ -433,7 +433,7 @@ function POTab({ companyId, docs, suppliers, stockItems, warehouses, reload }: P
                         {form.lines.map((l, idx) => (
                           <tr key={idx}>
                             <td>
-                              <select value={l.itemId} disabled={!editable} onChange={(e) => pickItem(idx, e.target.value)}>
+                              <select className="pur-u-sel" value={l.itemId} disabled={!editable} onChange={(e) => pickItem(idx, e.target.value)}>
                                 <option value="">Select item…</option>
                                 {stockItems.map((it) => (
                                   <option key={it.id} value={it.id}>{it.code} · {it.nameEn}</option>
@@ -442,13 +442,13 @@ function POTab({ companyId, docs, suppliers, stockItems, warehouses, reload }: P
                             </td>
                             <td>{l.unit}</td>
                             <td>
-                              <input type="number" min={0} step="0.01" value={l.qty} disabled={!editable} onChange={(e) => updateLine(idx, { qty: Number(e.target.value) })} />
+                              <input type="number" className="pur-u-in" min={0} step="0.01" value={l.qty} disabled={!editable} onChange={(e) => updateLine(idx, { qty: Number(e.target.value) })} />
                             </td>
                             <td>
-                              <input type="number" min={0} step="0.01" value={l.rate} disabled={!editable} onChange={(e) => updateLine(idx, { rate: Number(e.target.value) })} />
+                              <input type="number" className="pur-u-in" min={0} step="0.01" value={l.rate} disabled={!editable} onChange={(e) => updateLine(idx, { rate: Number(e.target.value) })} />
                             </td>
                             <td>
-                              <input type="number" min={0} step="0.01" value={l.vatPct} disabled={!editable} onChange={(e) => updateLine(idx, { vatPct: Number(e.target.value) })} />
+                              <input type="number" className="pur-u-in" min={0} step="0.01" value={l.vatPct} disabled={!editable} onChange={(e) => updateLine(idx, { vatPct: Number(e.target.value) })} />
                             </td>
                             <td>{fmt(l.qty * l.rate)}</td>
                             {editable && (
@@ -1007,7 +1007,7 @@ function GRNTab({ companyId, docs, approvedPOs, reload }: GRNTabProps) {
                               {viewOnly ? (
                                 l.receivedQty
                               ) : (
-                                <input type="number" min={0} step="0.01" value={l.receivedQty ?? l.qty} onChange={(e) => updateReceived(idx, Number(e.target.value))} />
+                                <input type="number" className="pur-u-in" min={0} step="0.01" value={l.receivedQty ?? l.qty} onChange={(e) => updateReceived(idx, Number(e.target.value))} />
                               )}
                             </td>
                           </tr>
