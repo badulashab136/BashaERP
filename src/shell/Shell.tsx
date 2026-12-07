@@ -300,6 +300,9 @@ export function Shell() {
     if (key === 'accounts') {
       navigate('/accounts');
     }
+    if (key === 'businessmasters') {
+      navigate('/masters');
+    }
   }
 
   const q = filter.toLowerCase();
