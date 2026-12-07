@@ -46,3 +46,11 @@
   color: #9ca3af;
   font-size: 14px;
 }
+
+/* Printing: this hub's own PO / Goods In Transit / GRN / Purchase Invoice tab
+   switcher is on-screen navigation chrome, not part of the document — without
+   this it printed at the top of every page above the actual PO/GRN/etc. */
+@media print {
+  .prch-tabbar { display: none !important; }
+  .prch-page { background: #fff !important; min-height: auto !important; }
+}

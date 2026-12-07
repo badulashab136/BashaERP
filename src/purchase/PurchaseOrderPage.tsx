@@ -1211,7 +1211,7 @@ export default function PurchaseOrderPage() {
         <div className="header-top">
           <div className="company-info-block">
             <div className="company-name-lang">
-              <span>{company.nameEn || 'Your Company Name'}</span>
+              <span className="en">{company.nameEn || 'Your Company Name'}</span>
               {company.nameAr && <div className="divider" />}
               {company.nameAr && <span className="ar">{company.nameAr}</span>}
             </div>

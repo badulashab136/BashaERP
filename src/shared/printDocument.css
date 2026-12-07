@@ -41,9 +41,16 @@
   display: flex;
   align-items: center;
   gap: 15px;
-  font-size: 22px;
   font-weight: 700;
   color: #0f172a;
+}
+
+/* English and Arabic name share one font-size historically, but Cairo (Arabic)
+   reads visibly larger/heavier than Inter (Latin) at the same px, so equal
+   values left the English name looking undersized next to it. Bump English
+   up and ease Arabic down slightly so the two read as the same visual weight. */
+.print-doc .company-name-lang .en {
+  font-size: 25px;
 }
 
 .print-doc .company-name-lang .divider {
@@ -54,7 +61,7 @@
 
 .print-doc .company-name-lang .ar {
   font-family: 'Cairo', sans-serif;
-  font-size: 22px;
+  font-size: 20px;
 }
 
 .print-doc .reg-badges {
