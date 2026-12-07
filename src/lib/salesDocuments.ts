@@ -66,7 +66,14 @@ export async function fetchSalesDocuments(companyId: string, docType: DocType): 
 
 export async function upsertSalesDocument(row: Partial<SalesDocRow> & { id: string; company_id: string; doc_type: DocType; doc_number: string }): Promise<string | null> {
   if (!supabase) return null;
-  const { error } = await supabase.from('sales_documents').upsert(row);
+  // created_at/updated_at are `timestamp with time zone not null default now()` in
+  // the DB. The page-side xToRow() builders always pass these as '' since they
+  // don't track real timestamps themselves — sending '' explicitly overrides the
+  // column default and Postgres rejects it ("invalid input syntax for type
+  // timestamp with time zone"), which silently failed every single save. Drop them
+  // so the DB default (and its updated_at trigger) do the right thing instead.
+  const { created_at: _createdAt, updated_at: _updatedAt, ...toSave } = row;
+  const { error } = await supabase.from('sales_documents').upsert(toSave);
   if (error) { console.error(`upsertSalesDocument(${row.doc_type}):`, error.message); return error.message; }
   return null;
 }

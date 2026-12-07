@@ -25,7 +25,12 @@ export async function fetchDrivers(companyId: string): Promise<DriverRow[]> {
 
 export async function upsertDriver(row: Partial<DriverRow> & { id: string; company_id: string; name: string }): Promise<string | null> {
   if (!supabase) return null;
-  const { error } = await supabase.from('drivers').upsert(row);
+  // created_at is `timestamp with time zone not null default now()` in the DB.
+  // driverToRow() always passes it as '' since it doesn't track a real timestamp
+  // itself — sending '' explicitly overrides the column default and Postgres
+  // rejects it, which silently failed every save. Drop it so the DB default applies.
+  const { created_at: _createdAt, ...toSave } = row;
+  const { error } = await supabase.from('drivers').upsert(toSave);
   if (error) { console.error('upsertDriver:', error.message); return error.message; }
   return null;
 }
