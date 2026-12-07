@@ -3,6 +3,7 @@ import { Shell } from './shell/Shell';
 import { CompanyProfileConnected } from './company/CompanyProfileConnected';
 import { ChartOfAccountsConnected } from './accounts/ChartOfAccountsConnected';
 import { BusinessMastersConnected } from './masters/BusinessMastersConnected';
+import { EmployeeMasterConnected } from './people/EmployeeMasterConnected';
 
 // All page content has been removed for now ("remove all the content except
 // sidebar" — we're rebuilding from scratch). Every URL under the Shell just
@@ -19,6 +20,7 @@ export function AppRoutes() {
         <Route path="company" element={<CompanyProfileConnected />} />
         <Route path="accounts" element={<ChartOfAccountsConnected />} />
         <Route path="masters" element={<BusinessMastersConnected />} />
+        <Route path="employees" element={<EmployeeMasterConnected />} />
         <Route path="*" element={null} />
       </Route>
     </Routes>

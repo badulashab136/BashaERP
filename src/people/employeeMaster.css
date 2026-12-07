@@ -1,0 +1,386 @@
+/* Employee Master & List
+   Scoped entirely under .emp-page so nothing here leaks into / collides
+   with the rest of the app's shared styles, same convention as
+   src/company/companyProfile.css (.cp-), src/accounts/chartOfAccounts.css
+   (.coa-) and src/masters/businessMasters.css (.bm-). */
+
+.emp-page {
+    --emp-primary: #1e40af;
+    --emp-primary-dark: #1e3a8a;
+    --emp-primary-light: #eff6ff;
+    --emp-primary-border: #bfdbfe;
+    --emp-success: #059669;
+    --emp-danger: #dc2626;
+    --emp-warn: #b45309;
+    --emp-border: #e2e8f0;
+    --emp-text: #1e293b;
+    --emp-muted: #64748b;
+    --emp-bg: #f1f5f9;
+
+    background: var(--emp-bg);
+    color: var(--emp-text);
+    padding: 12px;
+    display: flex;
+    justify-content: center;
+    font-size: 11px;
+    container-type: inline-size;
+}
+
+.emp-page, .emp-page *, .emp-page *::before, .emp-page *::after {
+    box-sizing: border-box;
+    font-family: 'Inter', sans-serif;
+}
+
+.emp-shell {
+    width: 1120px;
+    max-width: 100%;
+    min-width: 0;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    box-shadow: 0 2px 12px rgba(15, 23, 42, 0.06);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    align-self: flex-start;
+}
+
+/* Embedded (in-Shell): fill the content area edge-to-edge, same as the
+   embedded Company Profile / Chart of Accounts / Business Masters cards. */
+.emp-page.emp-embedded {
+    padding: 0;
+    margin: -18px -20px;
+    width: calc(100% + 40px);
+    min-height: calc(100% + 36px);
+}
+.emp-embedded .emp-shell {
+    width: 100%;
+    min-height: 100%;
+    align-self: stretch;
+    border-left: none;
+    border-right: none;
+    border-top: none;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+.emp-top-bar {
+    padding: 8px 14px;
+    background: #ffffff;
+    border-bottom: 1.5px solid var(--emp-primary);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.emp-title-cluster {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.emp-title-en {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #0f172a;
+}
+
+.emp-title-ar {
+    font-family: 'Cairo', sans-serif;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--emp-primary);
+}
+
+.emp-pill-status {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #eff6ff;
+    color: var(--emp-primary);
+    border: 1px solid var(--emp-primary-border);
+}
+
+.emp-pill-status.emp-saved {
+    background: #ecfdf5;
+    color: var(--emp-success);
+    border-color: #a7f3d0;
+}
+
+.emp-action-cluster {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.emp-page button.emp-btn {
+    padding: 5px 10px;
+    border-radius: 4px;
+    border: 1px solid #cbd5e1;
+    background: #f8fafc;
+    color: var(--emp-text);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.12s ease;
+}
+
+.emp-page button.emp-btn:hover {
+    background: var(--emp-primary-light);
+    border-color: #93c5fd;
+    color: var(--emp-primary);
+}
+
+.emp-page button.emp-btn.emp-primary {
+    background: var(--emp-primary);
+    color: #ffffff;
+    border-color: var(--emp-primary);
+}
+
+.emp-page button.emp-btn.emp-primary:hover {
+    background: var(--emp-primary-dark);
+}
+
+.emp-page button.emp-btn.emp-xs {
+    padding: 2px 7px;
+    font-size: 9.5px;
+}
+
+.emp-workspace {
+    padding: 10px 12px;
+    background: #f8fafc;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    flex: 1;
+    min-height: 0;
+}
+
+.emp-sec-box {
+    background: #ffffff;
+    border: 1px solid var(--emp-border);
+    border-radius: 5px;
+    overflow: hidden;
+}
+
+/* Directory box grows to fill the workspace instead of sizing to its own
+   short content, so the card doesn't leave a blank gap below a small
+   table — the table itself scrolls only if its rows genuinely exceed the
+   available room (same pattern as Business Masters' directories). */
+.emp-dir-box {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.emp-dir-table-wrap {
+    flex: 1;
+    overflow-y: auto;
+    min-height: 160px;
+}
+
+.emp-sec-head {
+    background: var(--emp-primary-light);
+    border-bottom: 1px solid var(--emp-primary-border);
+    padding: 5px 10px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--emp-primary);
+}
+
+.emp-sec-head .emp-ar {
+    font-family: 'Cairo', sans-serif;
+    font-size: 11px;
+}
+
+.emp-sec-body {
+    padding: 9px 12px;
+}
+
+.emp-f-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 12px; }
+
+.emp-f-grp {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.emp-f-lbl {
+    display: flex;
+    justify-content: space-between;
+    font-size: 9.5px;
+    font-weight: 600;
+    color: var(--emp-muted);
+}
+
+.emp-f-lbl .emp-ar {
+    font-family: 'Cairo', sans-serif;
+    font-size: 9.5px;
+    color: #94a3b8;
+}
+
+.emp-page input.emp-u-in, .emp-page select.emp-u-sel {
+    width: 100%;
+    min-width: 0;
+    border: none;
+    border-bottom: 1.5px solid #cbd5e1;
+    background: transparent;
+    padding: 3px 2px;
+    font-size: 10.5px;
+    font-weight: 500;
+    color: #0f172a;
+    outline: none;
+    border-radius: 0;
+}
+
+.emp-page input.emp-u-in:focus, .emp-page select.emp-u-sel:focus {
+    border-bottom-color: var(--emp-primary);
+    background: #f8fafc;
+}
+
+.emp-filter-row {
+    padding: 7px 10px;
+    border-bottom: 1px solid var(--emp-border);
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px;
+    background: #ffffff;
+}
+
+.emp-page table.emp-l-table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.emp-page table.emp-l-table th {
+    background: #f8fafc;
+    color: var(--emp-muted);
+    font-size: 9.5px;
+    font-weight: 700;
+    padding: 5px 8px;
+    border-bottom: 1px solid var(--emp-border);
+    text-align: left;
+    white-space: nowrap;
+}
+
+.emp-page table.emp-l-table td {
+    padding: 5px 8px;
+    border-bottom: 1px solid #f1f5f9;
+    font-size: 10.5px;
+    vertical-align: middle;
+}
+
+.emp-row { cursor: pointer; }
+.emp-row:hover, .emp-row.emp-selected { background: var(--emp-primary-light); }
+
+.emp-row-actions { display: flex; gap: 6px; justify-content: center; }
+.emp-row-actions button { border: none; background: none; cursor: pointer; font-size: 10.5px; padding: 2px 4px; }
+.emp-del-btn { color: var(--emp-danger); }
+
+.emp-st-badge {
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 9px;
+    font-weight: 700;
+    display: inline-block;
+}
+
+.emp-st-active { background: #ecfdf5; color: var(--emp-success); border: 1px solid #a7f3d0; }
+.emp-st-leave { background: #fffbeb; color: var(--emp-warn); border: 1px solid #fde68a; }
+
+.emp-foot-bar {
+    padding: 6px 14px;
+    background: #ffffff;
+    border-top: 1px solid var(--emp-border);
+    display: flex;
+    justify-content: space-between;
+    font-size: 9.5px;
+    color: var(--emp-muted);
+    margin-top: auto;
+}
+
+/* Modal (Employee create/edit popup) */
+.emp-modal-bg {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.45);
+    z-index: 999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+}
+
+.emp-modal-box {
+    width: 760px;
+    max-width: 97vw;
+    max-height: 94vh;
+    background: #ffffff;
+    border: 1px solid var(--emp-primary-border);
+    border-radius: 6px;
+    overflow: hidden;
+    box-shadow: 0 16px 36px rgba(15, 23, 42, 0.22);
+    display: flex;
+    flex-direction: column;
+}
+
+.emp-modal-head {
+    padding: 8px 12px;
+    background: var(--emp-primary-light);
+    border-bottom: 1px solid var(--emp-primary-border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--emp-primary);
+    flex-shrink: 0;
+}
+
+.emp-modal-close {
+    border: none;
+    background: none;
+    color: var(--emp-primary);
+    font-weight: 700;
+    cursor: pointer;
+    font-size: 13px;
+    line-height: 1;
+}
+
+.emp-modal-body {
+    padding: 10px 12px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    flex: 1;
+    min-height: 0;
+}
+
+.emp-modal-foot {
+    padding: 8px 12px;
+    background: #f8fafc;
+    border-top: 1px solid var(--emp-border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+@media (max-width: 900px) {
+    .emp-f-grid-4, .emp-filter-row { grid-template-columns: 1fr; }
+}
+@container (max-width: 900px) {
+    .emp-f-grid-4, .emp-filter-row { grid-template-columns: 1fr; }
+}

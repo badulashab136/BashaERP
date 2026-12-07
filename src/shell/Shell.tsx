@@ -51,6 +51,7 @@ const SCREENS: Record<string, ScreenMeta> = {
   customerstatement: { mod: 'Sales', title: 'Customer Statement', ar: 'كشف حساب العميل', icon: 'fa-file-lines', prefix: 'STMT-', impact: 'Report', desc: 'One customer’s Approved Sales Invoices and Credit Notes in date order, with a running balance.', to: '/customer-statement' },
   pricelist: { mod: 'Sales', title: 'Price List', ar: 'قائمة الأسعار', icon: 'fa-tags', prefix: 'PL-', impact: 'Report', desc: 'Every stock item’s Retail, Wholesale and VIP selling prices, side by side — no cost shown.', to: '/price-list' },
   costofsales: { mod: 'Sales', title: 'Cost of Sales', ar: 'تكلفة المبيعات', icon: 'fa-coins', prefix: 'COS-', impact: 'Report', desc: 'Revenue, cost of sales and gross profit per item for a date range, from Approved/Paid Sales Invoices at current weighted-average cost.', to: '/cost-of-sales' },
+  employees: { mod: 'People', title: 'Employees', ar: 'الموظفون', icon: 'fa-id-badge', prefix: 'EMP-', impact: 'HR Master', desc: 'Employee directory — Emp ID, department, phone/email, Active/On Leave status, with CSV export.', to: '/employees' },
   orgchart:  { mod: 'People',  title: 'Organization Chart',  ar: 'الهيكل التنظيمي',         icon: 'fa-sitemap',   prefix: 'ORG-', impact: 'HR View',    desc: 'Full org chart — reporting hierarchy, department filter, zoom/pan canvas, and CSV export.', to: '/orgchart' },
   chat:      { mod: 'People',  title: 'Internal Chat',       ar: 'الدردشة الداخلية',        icon: 'fa-comments',  prefix: 'CHAT-', impact: 'Communication', desc: 'Message other people in the company directly, or post to the company-wide broadcast channel — live, backed by the database.', to: '/chat' },
   team:      { mod: 'Admin',   title: 'Team & Roles',        ar: 'الفريق والأدوار',          icon: 'fa-user-shield', prefix: 'TEAM-', impact: 'Admin', desc: 'Add team members by email and set their role — Admin, General Manager, Sales Manager, Salesman, Purchasing, Inventory, Accountant, Driver, or Viewer.', to: '/team' },
@@ -139,6 +140,7 @@ const GROUPS: SbGroup[] = [
   {
     key: 'people', label: 'People', icon: 'fa-users',
     sections: [{ items: [
+      { key: 'employees', title: 'Employees', icon: 'fa-id-badge' },
       { key: 'orgchart', title: 'Organization Chart', icon: 'fa-sitemap' },
       { key: 'chat', title: 'Internal Chat', icon: 'fa-comments' },
     ] }],
@@ -302,6 +304,9 @@ export function Shell() {
     }
     if (key === 'businessmasters') {
       navigate('/masters');
+    }
+    if (key === 'employees') {
+      navigate('/employees');
     }
   }
 
