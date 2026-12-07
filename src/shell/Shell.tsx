@@ -99,12 +99,19 @@ export function Shell() {
   // on a narrow screen the drawer always shows full labels, ignoring the
   // desktop-only "mini" icon-rail toggle, since a popped-open icon-only
   // drawer would be pointless.
+  //
+  // Second clause is a safety net for a phone whose browser is requesting the
+  // "Desktop site" (Chrome/Safari then report a forced-wide viewport, e.g.
+  // ~980px, even though it's still a touchscreen phone) — without it, such a
+  // phone falls through to the desktop fixed-width sidebar squeezed into a
+  // tiny column instead of the hamburger + drawer.
+  const NARROW_QUERY = '(max-width: 760px), ((pointer: coarse) and (hover: none) and (max-width: 1024px))';
   const [isNarrow, setIsNarrow] = useState(() =>
-    typeof window !== 'undefined' && window.matchMedia('(max-width: 760px)').matches
+    typeof window !== 'undefined' && window.matchMedia(NARROW_QUERY).matches
   );
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   useEffect(() => {
-    const mq = window.matchMedia('(max-width: 760px)');
+    const mq = window.matchMedia(NARROW_QUERY);
     const onChange = () => setIsNarrow(mq.matches);
     mq.addEventListener('change', onChange);
     return () => mq.removeEventListener('change', onChange);

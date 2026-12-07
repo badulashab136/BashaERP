@@ -350,14 +350,42 @@ body { background: var(--bg); color: var(--text); height: 100vh; overflow: hidde
   to   { transform: rotate(360deg); }
 }
 
-/* ── Mobile nav (phone widths) ───────────────────────────────────────────────
-   Below 760px the sidebar stops taking up flow width and instead becomes a
-   fixed-position overlay drawer, triggered by a hamburger bar. Hidden by
-   default on desktop; Shell.tsx only renders these elements at all when its
-   own matchMedia check says the viewport is narrow, so they never show up
-   in the desktop layout regardless of this CSS. */
+/* ── Mobile nav (phone widths, or a touch device forcing "Desktop site") ─────
+   Shell.tsx decides narrow-vs-desktop in JS (matchMedia on viewport width OR
+   a touch-plus-no-hover device, so a phone whose browser is requesting
+   "Desktop site" — and so reports a wide, desktop-like viewport — still gets
+   this layout instead of the fixed-width rail squeezed into a tiny column).
+   These rules are therefore NOT gated behind their own @media breakpoint:
+   they only ever apply to the classes/elements Shell.tsx adds, and it adds
+   them only once its own check says narrow, so they never show up in the
+   desktop layout regardless of the viewport's reported width. */
 .sb-mobile-topbar {
-  display: none;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 52px;
+  padding: 0 14px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.sb-mobile-hamburger {
+  background: transparent;
+  border: none;
+  font-size: 18px;
+  color: var(--text);
+  cursor: pointer;
+  padding: 6px 8px;
+  border-radius: var(--radius);
+}
+.sb-mobile-hamburger:active { background: var(--primary-soft); }
+.sb-mobile-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--text);
 }
 .sb-backdrop {
   position: fixed;
@@ -366,62 +394,31 @@ body { background: var(--bg); color: var(--text); height: 100vh; overflow: hidde
   z-index: 999;
 }
 
-@media (max-width: 760px) {
-  .erp-shell {
-    flex-direction: column;
-    height: 100vh;
-  }
+.erp-shell:has(.sb-mobile-topbar) {
+  flex-direction: column;
+  height: 100vh;
+}
 
-  .sb-mobile-topbar {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    height: 52px;
-    padding: 0 14px;
-    background: var(--surface);
-    border-bottom: 1px solid var(--border);
-    flex-shrink: 0;
-  }
-  .sb-mobile-hamburger {
-    background: transparent;
-    border: none;
-    font-size: 18px;
-    color: var(--text);
-    cursor: pointer;
-    padding: 6px 8px;
-    border-radius: var(--radius);
-  }
-  .sb-mobile-hamburger:active { background: var(--primary-soft); }
-  .sb-mobile-brand {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-weight: 600;
-    font-size: 14px;
-    color: var(--text);
-  }
+.sb.sb-drawer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 260px;
+  max-width: 82vw;
+  height: 100vh;
+  transform: translateX(-100%);
+  transition: transform 0.22s ease;
+  z-index: 1000;
+  box-shadow: 2px 0 20px rgba(0, 0, 0, 0.2);
+}
+.sb.sb-drawer.open {
+  transform: translateX(0);
+}
 
-  .sb.sb-drawer {
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 260px;
-    max-width: 82vw;
-    height: 100vh;
-    transform: translateX(-100%);
-    transition: transform 0.22s ease;
-    z-index: 1000;
-    box-shadow: 2px 0 20px rgba(0, 0, 0, 0.2);
-  }
-  .sb.sb-drawer.open {
-    transform: translateX(0);
-  }
-
-  .sb-main {
-    width: 100%;
-    flex: 1 1 auto;
-    min-height: 0;
-  }
+.erp-shell:has(.sb-mobile-topbar) .sb-main {
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
 }
 
 /* Printing: hide the app chrome (sidebar) so a printed page — e.g. the
