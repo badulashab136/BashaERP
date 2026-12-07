@@ -176,7 +176,11 @@ export function Shell() {
   // ~980px, even though it's still a touchscreen phone) — without it, such a
   // phone falls through to the desktop fixed-width sidebar squeezed into a
   // tiny column instead of the hamburger + drawer.
-  const NARROW_QUERY = '(max-width: 760px), ((pointer: coarse) and (hover: none) and (max-width: 1024px))';
+  // No upper width bound on the touch clause: some "Desktop site" modes force
+  // a viewport well past 1024px (observed in practice), and a legitimate wide
+  // touchscreen (a large tablet/convertible with no hover) getting the mobile
+  // drawer is a far smaller cost than a phone getting the squeezed desktop rail.
+  const NARROW_QUERY = '(max-width: 760px), ((pointer: coarse) and (hover: none))';
   const [isNarrow, setIsNarrow] = useState(() =>
     typeof window !== 'undefined' && window.matchMedia(NARROW_QUERY).matches
   );
