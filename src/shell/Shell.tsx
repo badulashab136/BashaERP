@@ -24,7 +24,7 @@ const SCREENS: Record<string, ScreenMeta> = {
   supplier:  { mod: 'Masters', title: 'Suppliers',           ar: 'الموردون',         icon: 'fa-industry',      prefix: 'SUP-', impact: 'Master Setup', desc: 'Manage supplier profiles, VAT/CR, payment terms, bank IBANs, procurement controls, and vendor group lookups.', to: '/supplier' },
   stockitem:    { mod: 'Masters', title: 'Stock Items',        ar: 'الأصناف',          icon: 'fa-boxes',         prefix: 'ITM-', impact: 'Master Setup', desc: 'Manage stock items with ZATCA VAT classification, batch tracking, costing methods, pricing tiers, and godown-wise opening stock.', to: '/stockitem' },
   businessmasters: { mod: 'Masters', title: 'Business Masters', ar: 'بيانات الأعمال', icon: 'fa-address-book', prefix: 'BM-', impact: 'Module', desc: 'Customers, Suppliers and Stock Items together in one tabbed screen.', to: '/masters' },
-  importdata: { mod: 'Masters', title: 'Import Data', ar: 'استيراد البيانات', icon: 'fa-file-import', prefix: 'IMP-', impact: 'Master Setup', desc: 'Bulk-create Customers, Suppliers and Stock Items from a .csv or .xlsx file — create-only, never overwrites an existing record.', to: '/import-data' },
+  importdata: { mod: 'Masters', title: 'Import Data', ar: 'استيراد البيانات', icon: 'fa-file-import', prefix: 'IMP-', impact: 'Master Setup', desc: 'Bulk-create Ledgers, Stock Items and Employees from a .csv or .xlsx file — create-only, never overwrites an existing record.', to: '/import-data' },
   accounts:  { mod: 'Masters', title: 'Chart of Accounts',  ar: 'دليل الحسابات',   icon: 'fa-book',          prefix: 'COA-', impact: 'Master Setup', desc: 'Ledger master — name, group, account type, parent hierarchy, opening balance.', to: '/accounts' },
   vatreturn: { mod: 'Accounting', title: 'VAT Return', ar: 'إقرار ضريبة القيمة المضافة', icon: 'fa-percent', prefix: 'VAT-', impact: 'Report', desc: 'Output VAT from Approved/Paid Sales Invoices and Credit Notes, Input VAT from Approved/Paid Purchase Invoices, grouped by rate for a chosen period.', to: '/vat-return' },
   arapaging: { mod: 'Accounting', title: 'AR/AP Aging', ar: 'أعمار الذمم', icon: 'fa-hourglass-half', prefix: 'AGE-', impact: 'Report', desc: 'Outstanding Approved Sales/Purchase Invoices per customer/supplier, bucketed by days overdue against the due date.', to: '/ar-ap-aging' },
@@ -307,6 +307,9 @@ export function Shell() {
     }
     if (key === 'employees') {
       navigate('/employees');
+    }
+    if (key === 'importdata') {
+      navigate('/import-data');
     }
   }
 
