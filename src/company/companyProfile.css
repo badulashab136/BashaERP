@@ -30,6 +30,7 @@
 .cp-shell {
     width: 1080px;
     max-width: 100%;
+    min-width: 0;
     background: #ffffff;
     border: 1px solid #cbd5e1;
     border-radius: 6px;
@@ -167,7 +168,7 @@
 /* --- COMPACT 2-COLUMN WORKSPACE --- */
 .cp-main-grid {
     display: grid;
-    grid-template-columns: 1.45fr 1fr;
+    grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
     align-items: start;
     gap: 10px;
     padding: 10px 12px;
@@ -178,6 +179,7 @@
     display: flex;
     flex-direction: column;
     gap: 8px;
+    min-width: 0;
 }
 
 .cp-sec-box {
@@ -210,13 +212,13 @@
 
 .cp-grid-2 {
     display: grid;
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 7px 12px;
 }
 
 .cp-grid-3 {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 7px 10px;
 }
 
@@ -243,6 +245,7 @@
 /* Flat Underline Inputs */
 .cp-page input.cp-u-in, .cp-page select.cp-u-sel {
     width: 100%;
+    min-width: 0;
     border: none;
     border-bottom: 1.5px solid #cbd5e1;
     background: transparent;
