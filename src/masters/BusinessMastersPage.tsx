@@ -682,19 +682,6 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
                   <option value="EUR">EUR · Euro</option>
                 </select>
               </div>
-
-              <div className="bm-f-grp">
-                <label className="bm-f-lbl"><span>Bank Name</span><span className="bm-ar">اسم البنك</span></label>
-                <input type="text" className="bm-u-in" placeholder="e.g. Al Rajhi / SNB" value={form.bankName} onChange={(e) => setForm((f) => ({ ...f, bankName: e.target.value }))} />
-              </div>
-              <div className="bm-f-grp bm-span-2">
-                <label className="bm-f-lbl"><span>IBAN / Bank Account No.</span><span className="bm-ar">الآيبان / الحساب</span></label>
-                <input type="text" className="bm-u-in" style={{ fontFamily: 'monospace' }} placeholder="SA... or International IBAN/SWIFT" value={form.iban} onChange={(e) => setForm((f) => ({ ...f, iban: e.target.value }))} />
-              </div>
-              <div className="bm-f-grp">
-                <label className="bm-f-lbl"><span>Account Manager / Buyer</span><span className="bm-ar">المسؤول</span></label>
-                <input type="text" className="bm-u-in" placeholder="Sales / Procurement contact" value={form.accountOwner} onChange={(e) => setForm((f) => ({ ...f, accountOwner: e.target.value }))} />
-              </div>
             </div>
           </div>
         </div>
