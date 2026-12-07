@@ -54,7 +54,7 @@ export function ManagedDropdown({
   function openPanel() {
     const rect = triggerRef.current?.getBoundingClientRect();
     if (rect) {
-      setPos({ top: rect.bottom - 2, left: rect.left, width: Math.max(rect.width, 260) });
+      setPos({ top: rect.bottom + 6, left: rect.left, width: Math.max(rect.width, 260) });
     }
     setOpen(true);
   }
@@ -104,7 +104,7 @@ export function ManagedDropdown({
         onClick={() => (open ? closePanel() : openPanel())}
       >
         <span className={selected ? '' : 'mdd-placeholder'}>{selected ? selected.label : placeholder}</span>
-        <i className={`fa-solid fa-chevron-down mdd-chev${open ? ' mdd-chev-open' : ''}`} />
+        <span className="mdd-caret" aria-hidden="true" />
       </button>
 
       {open && !disabled && pos &&
