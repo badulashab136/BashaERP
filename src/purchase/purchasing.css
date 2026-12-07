@@ -173,6 +173,12 @@
 /* Line-items grid, inside the modal */
 .pur-lines-table-wrap { border: 1px solid var(--pur-border); border-radius: 4px; overflow-x: auto; }
 .pur-page table.pur-lines-table { width: 100%; border-collapse: collapse; min-width: 720px; }
+/* PO / Purchase Invoice line tables carry an explicit <colgroup> (set inline
+   via JSX) so every column gets a fixed, sensible share of the modal's full
+   width instead of auto-sizing to content — table-layout: fixed makes the
+   browser honor those percentages. */
+.pur-page table.pur-lines-table-po { table-layout: fixed; min-width: 0; }
+.pur-page table.pur-lines-table-po td { white-space: normal; word-break: break-word; }
 .pur-page table.pur-lines-table th { background: #f8fafc; color: var(--pur-muted); font-size: 9px; font-weight: 700; padding: 4px 6px; border-bottom: 1px solid var(--pur-border); text-align: left; white-space: nowrap; }
 .pur-page table.pur-lines-table td { padding: 3px 6px; border-bottom: 1px solid #f1f5f9; font-size: 10px; vertical-align: middle; }
 /* Line-table inputs/selects reuse the same underline style (.pur-u-in /

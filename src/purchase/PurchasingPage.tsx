@@ -749,7 +749,21 @@ function POTab({ companyId, docs, suppliers, stockItems, warehouses, creditorGro
                   )}
                 </div>
                 <div className="pur-lines-table-wrap">
-                  <table className="pur-lines-table">
+                  <table className="pur-lines-table pur-lines-table-po">
+                    <colgroup>
+                      <col style={{ width: '3%' }} />
+                      <col style={{ width: '9%' }} />
+                      <col style={{ width: '23%' }} />
+                      <col style={{ width: '5%' }} />
+                      <col style={{ width: '6%' }} />
+                      <col style={{ width: '9%' }} />
+                      <col style={{ width: '6%' }} />
+                      <col style={{ width: '10%' }} />
+                      <col style={{ width: '6%' }} />
+                      <col style={{ width: '10%' }} />
+                      <col style={{ width: '10%' }} />
+                      {editable && <col style={{ width: '3%' }} />}
+                    </colgroup>
                     <thead>
                       <tr>
                         <th>#</th>
@@ -2025,7 +2039,20 @@ function PINVTab({ companyId, docs, approvedPOs, reload }: PINVTabProps) {
               <div className="pur-sec-box">
                 <div className="pur-sec-head"><span>Purchase Invoice Line Items</span></div>
                 <div className="pur-lines-table-wrap">
-                  <table className="pur-lines-table">
+                  <table className="pur-lines-table pur-lines-table-po">
+                    <colgroup>
+                      <col style={{ width: '3%' }} />
+                      <col style={{ width: '9%' }} />
+                      <col style={{ width: '23%' }} />
+                      <col style={{ width: '5%' }} />
+                      <col style={{ width: '6%' }} />
+                      <col style={{ width: '9%' }} />
+                      <col style={{ width: '6%' }} />
+                      <col style={{ width: '10%' }} />
+                      <col style={{ width: '6%' }} />
+                      <col style={{ width: '10%' }} />
+                      <col style={{ width: '13%' }} />
+                    </colgroup>
                     <thead>
                       <tr>
                         <th>#</th>
