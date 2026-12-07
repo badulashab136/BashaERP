@@ -104,7 +104,9 @@ export function ManagedDropdown({
         onClick={() => (open ? closePanel() : openPanel())}
       >
         <span className={selected ? '' : 'mdd-placeholder'}>{selected ? selected.label : placeholder}</span>
-        <span className="mdd-caret" aria-hidden="true" />
+        <svg className="mdd-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <polyline points="6 9 12 15 18 9" />
+        </svg>
       </button>
 
       {open && !disabled && pos &&
@@ -136,6 +138,11 @@ export function ManagedDropdown({
                     <span className="mdd-row-label">{o.label}</span>
                     {o.sublabel && <span className="mdd-row-sublabel">{o.sublabel}</span>}
                   </div>
+                  {o.id === value && (
+                    <svg className="mdd-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <polyline points="20 6 9 17 4 12" />
+                    </svg>
+                  )}
                   {(onEdit || onDelete) && (
                     <div className="mdd-row-actions" onClick={(e) => e.stopPropagation()}>
                       {onEdit && (

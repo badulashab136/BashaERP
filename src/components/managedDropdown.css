@@ -1,7 +1,18 @@
-/* ManagedDropdown — styled per the "Start Date Dropdown" reference:
-   white trigger with a light idle border, blue focus/open ring, a pure-CSS
-   chevron that flips open, and a detached floating menu with a soft shadow,
-   light-blue hover/selected rows and blue selected-option text. */
+/* ManagedDropdown — "Modern Clean" style (Radix/shadcn DropdownMenu look):
+   a plain white trigger with a light border and subtle hover tint, an
+   animated chevron that rotates open, and a rounded, padded floating panel
+   with a soft two-layer shadow that scales+fades in. Selected rows show an
+   accent check mark on the right instead of highlighted text, matching the
+   reference's "selected" state. */
+
+:root {
+    --mdd-border: #e5e7eb;
+    --mdd-text: #111827;
+    --mdd-muted: #6b7280;
+    --mdd-hover: #f3f4f6;
+    --mdd-accent: #6366f1;
+    --mdd-danger: #ef4444;
+}
 
 .mdd-wrap { position: relative; width: 100%; min-width: 0; }
 .mdd-wrap.mdd-disabled { opacity: 0.6; }
@@ -9,59 +20,67 @@
 button.mdd-trigger {
     width: 100%; min-width: 0; text-align: left; display: flex; align-items: center;
     justify-content: space-between; gap: 8px; cursor: pointer; background: #ffffff;
-    font-family: inherit; overflow: hidden; border: 1px solid #d1d5db; border-radius: 8px;
-    padding: 7px 10px; font-size: 11.5px; font-weight: 400; color: #202224;
-    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    font-family: inherit; overflow: hidden; border: 1px solid var(--mdd-border); border-radius: 8px;
+    padding: 7px 10px; font-size: 11.5px; font-weight: 500; color: var(--mdd-text);
+    transition: background 0.15s ease, border-color 0.15s ease;
 }
-button.mdd-trigger:hover { border-color: #b5b9c6; }
-.mdd-trigger-open { border-color: #a3c0f8 !important; box-shadow: 0 0 0 1px #a3c0f8; }
+button.mdd-trigger:hover { background: var(--mdd-hover); }
+button.mdd-trigger:focus-visible { outline: 2px solid var(--mdd-accent); outline-offset: 2px; }
+.mdd-trigger-open { background: var(--mdd-hover); }
 
 button.mdd-trigger span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mdd-placeholder { color: #9aa0ab; }
+.mdd-placeholder { color: #9aa0ab; font-weight: 400; }
 
 .mdd-caret {
-    width: 6px; height: 6px; flex-shrink: 0; margin-right: 1px;
-    border-right: 1.5px solid #82aaff; border-bottom: 1.5px solid #82aaff;
-    transform: rotate(45deg) translateY(-2px);
+    width: 14px; height: 14px; flex-shrink: 0; color: var(--mdd-muted);
     transition: transform 0.2s ease;
 }
-.mdd-trigger-open .mdd-caret { transform: rotate(225deg) translateY(2px); }
+.mdd-trigger-open .mdd-caret { transform: rotate(180deg); }
 
 .mdd-panel {
-    position: fixed; max-width: 380px; background: #ffffff; border-radius: 8px;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06), 0 1px 4px rgba(0, 0, 0, 0.04);
+    position: fixed; max-width: 380px; background: #ffffff; border: 1px solid var(--mdd-border);
+    border-radius: 12px; padding: 6px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.06);
     z-index: 2000; display: flex; flex-direction: column; overflow: hidden;
-    animation: mdd-fade-in 0.15s ease;
+    transform-origin: top left;
+    animation: mdd-pop-in 0.15s ease;
 }
-@keyframes mdd-fade-in {
-    from { opacity: 0; transform: translateY(-4px); }
-    to { opacity: 1; transform: translateY(0); }
+@keyframes mdd-pop-in {
+    from { opacity: 0; transform: scale(0.96) translateY(-4px); }
+    to { opacity: 1; transform: scale(1) translateY(0); }
 }
 
-.mdd-search { border: none; border-bottom: 1px solid #eef0f3; padding: 8px 12px; font-size: 11.5px; outline: none; font-family: inherit; color: #202224; }
-.mdd-search:focus { background: #f4f7fe; }
+.mdd-search {
+    border: 1px solid var(--mdd-border); border-radius: 6px; margin: 0 0 6px; padding: 7px 10px;
+    font-size: 11.5px; outline: none; font-family: inherit; color: var(--mdd-text); flex-shrink: 0;
+}
+.mdd-search:focus { border-color: var(--mdd-accent); }
 
 button.mdd-add-row {
-    border: none; border-bottom: 1px solid #eef0f3; background: #ffffff; color: #4a6fd4;
-    font-size: 11px; font-weight: 600; padding: 9px 12px; text-align: left; cursor: pointer;
-    display: flex; align-items: center; gap: 7px; flex-shrink: 0;
+    border: none; border-radius: 6px; background: none; color: var(--mdd-accent);
+    font-size: 11px; font-weight: 600; padding: 8px 10px; margin-bottom: 4px; text-align: left; cursor: pointer;
+    display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+    border-bottom: 1px solid var(--mdd-border); border-radius: 6px 6px 0 0;
 }
-button.mdd-add-row:hover { background: #f4f7fe; }
+button.mdd-add-row:hover, button.mdd-add-row:focus-visible { background: var(--mdd-hover); outline: none; }
 
-.mdd-list { max-height: 240px; overflow-y: auto; padding: 8px 0; }
+.mdd-list { max-height: 240px; overflow-y: auto; padding: 2px 0; }
 
-.mdd-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 10px 12px; cursor: pointer; }
-.mdd-row:hover { background: #f4f7fe; }
-.mdd-row-selected { background: #f4f7fe; }
-.mdd-row-selected .mdd-row-label { color: #4a6fd4; }
+.mdd-row {
+    display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 6px;
+    cursor: pointer; transition: background 0.12s ease;
+}
+.mdd-row:hover, .mdd-row:focus-visible { background: var(--mdd-hover); }
 
-.mdd-row-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; overflow: hidden; }
-.mdd-row-label { font-size: 11.5px; font-weight: 400; color: #43464f; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mdd-row-sublabel { font-size: 9.5px; color: #8b8f99; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mdd-row-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; overflow: hidden; flex: 1; }
+.mdd-row-label { font-size: 11.5px; font-weight: 500; color: var(--mdd-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mdd-row-sublabel { font-size: 9.5px; color: var(--mdd-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.mdd-check { width: 13px; height: 13px; flex-shrink: 0; color: var(--mdd-accent); }
 
 .mdd-row-actions { display: flex; gap: 2px; flex-shrink: 0; }
-button.mdd-icon-btn { border: none; background: none; color: #8b8f99; cursor: pointer; font-size: 10px; padding: 4px 6px; border-radius: 6px; }
-button.mdd-icon-btn:hover { background: #e7ecfa; color: #4a6fd4; }
-button.mdd-icon-btn.mdd-icon-danger:hover { background: #fdeeee; color: #dc2626; }
+button.mdd-icon-btn { border: none; background: none; color: var(--mdd-muted); cursor: pointer; font-size: 10px; padding: 4px 6px; border-radius: 6px; }
+button.mdd-icon-btn:hover { background: #e7e8fb; color: var(--mdd-accent); }
+button.mdd-icon-btn.mdd-icon-danger:hover { background: #fef2f2; color: var(--mdd-danger); }
 
 .mdd-empty { padding: 14px 12px; font-size: 10.5px; color: #9aa0ab; text-align: center; }
