@@ -118,11 +118,17 @@ function loadDefaultPOApprover(): string {
    supplier picker is the real master list, not a separate directory ─── */
 interface SupplierRef {
   id: string; nameEn: string; vendorGroup: string; vat: string; cr: string; address: string; priceList: string; country: string;
+  supplierType?: 'Local' | 'Import';
   contacts: { name: string; phone: string; email: string; primary: boolean }[];
 }
-/** A supplier based outside Saudi Arabia — no KSA VAT charged on their bills. */
+/** An Import supplier — every line locks at 0% VAT (import VAT is
+ * self-assessed separately, not charged on the purchase document). Falls
+ * back to the old country-based guess for a supplier saved before the
+ * Supplier Type field existed. */
 function isForeignSupplierRef(s: SupplierRef | undefined): boolean {
-  return !!s && s.country.trim() !== '' && s.country.trim().toLowerCase() !== 'saudi arabia';
+  if (!s) return false;
+  if (s.supplierType) return s.supplierType === 'Import';
+  return s.country.trim() !== '' && s.country.trim().toLowerCase() !== 'saudi arabia';
 }
 function composeAddress(s: any): string {
   const parts = [
@@ -140,6 +146,7 @@ function loadSupplierRefs(): SupplierRef[] {
         return data.map((s: any) => ({
           id: s.id, nameEn: s.nameEn, vendorGroup: s.vendorGroup || '', vat: s.vat, cr: s.cr,
           address: composeAddress(s), priceList: s.priceList, country: s.country || 'Saudi Arabia',
+          supplierType: s.supplierType,
           contacts: Array.isArray(s.contacts) ? s.contacts : [],
         }));
       }
@@ -593,6 +600,7 @@ export default function PurchaseOrderPage() {
   });
 
   const totals = poTotals(form.lines);
+  const isImportSupplierSelected = isForeignSupplierRef(suppliers.find(s => s.id === form.supplierId));
 
   /* ── List view ── */
   if (view === 'list') {
@@ -862,7 +870,12 @@ export default function PurchaseOrderPage() {
 
       {/* Line items */}
       <div className="minimal-card">
-        <div className="section-heading">Line items</div>
+        <div className="section-heading">
+          Line items
+          {isImportSupplierSelected && (
+            <span className="po-import-vat-note"><i className="fa-solid fa-lock" /> Import supplier — VAT locked at 0%</span>
+          )}
+        </div>
 
         <div className="po-lines-table-wrap">
           <table className="po-lines-table">
@@ -915,7 +928,7 @@ export default function PurchaseOrderPage() {
                   <td><input className="po-mini-input" type="number" min="0" step="0.01" value={l.price === 0 ? '' : l.price} onChange={e => setLineField(l.id, 'price', e.target.value === '' ? 0 : parseFloat(e.target.value) || 0)} /></td>
                   <td><input className="po-mini-input" type="number" min="0" max="100" step="0.1" value={l.discPct} onChange={e => setLineField(l.id, 'discPct', parseFloat(e.target.value) || 0)} /></td>
                   <td className="po-cell-strong" style={{ textAlign: 'right' }}>{money(lineTaxable(l))}</td>
-                  <td><input className="po-mini-input" type="number" min="0" max="100" step="0.5" value={!l.itemId ? '' : l.vatPct} onChange={e => setLineField(l.id, 'vatPct', e.target.value === '' ? 0 : parseFloat(e.target.value) || 0)} /></td>
+                  <td><input className="po-mini-input" type="number" min="0" max="100" step="0.5" disabled={isImportSupplierSelected} value={!l.itemId ? '' : l.vatPct} onChange={e => setLineField(l.id, 'vatPct', e.target.value === '' ? 0 : parseFloat(e.target.value) || 0)} /></td>
                   <td className="po-cell-muted" style={{ textAlign: 'right' }}>{money(lineVatAmt(l))}</td>
                   <td className="po-cell-strong" style={{ textAlign: 'right' }}>{money(lineTotal(l))}</td>
                   <td><button className="po-action-btn danger" onClick={() => removeLine(l.id)} title="Remove"><i className="fa-solid fa-xmark" /></button></td>

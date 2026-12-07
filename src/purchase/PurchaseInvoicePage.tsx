@@ -109,11 +109,17 @@ const SUPPLIER_STORAGE = 'ksa_erp_suppliers_v1';
 interface StockItemRef { id: string; nameEn: string; skuCode: string; baseUom: string; wholesaleRate: number; stdCost: number; vatRate: number; }
 interface SupplierRef {
   id: string; nameEn: string; vendorGroup: string; vat: string; cr: string; address: string; priceList: string; country: string;
+  supplierType?: 'Local' | 'Import';
   contacts: { name: string; phone: string; email: string; primary: boolean }[];
 }
-/** A supplier based outside Saudi Arabia — no KSA VAT charged on their bills. */
+/** An Import supplier — every line locks at 0% VAT (import VAT is
+ * self-assessed separately, not charged on the purchase document). Falls
+ * back to the old country-based guess for a supplier saved before the
+ * Supplier Type field existed. */
 function isForeignSupplierRef(s: SupplierRef | undefined): boolean {
-  return !!s && s.country.trim() !== '' && s.country.trim().toLowerCase() !== 'saudi arabia';
+  if (!s) return false;
+  if (s.supplierType) return s.supplierType === 'Import';
+  return s.country.trim() !== '' && s.country.trim().toLowerCase() !== 'saudi arabia';
 }
 function composeAddress(s: any): string {
   const parts = [[s.bldgNo, s.street].filter(Boolean).join(' '), s.district, s.city, s.region, s.postal].filter((p: string) => p && p.trim());
@@ -128,6 +134,7 @@ function loadSupplierRefs(): SupplierRef[] {
         return data.map((s: any) => ({
           id: s.id, nameEn: s.nameEn, vendorGroup: s.vendorGroup || '', vat: s.vat, cr: s.cr,
           address: composeAddress(s), priceList: s.priceList, country: s.country || 'Saudi Arabia',
+          supplierType: s.supplierType,
           contacts: Array.isArray(s.contacts) ? s.contacts : [],
         }));
       }
@@ -634,6 +641,7 @@ export default function PurchaseInvoicePage() {
   });
 
   const totals = invTotals(form.lines);
+  const isImportSupplierSelected = isForeignSupplierRef(suppliers.find(s => s.id === form.supplierId));
 
   /* ── List view ── */
   if (view === 'list') {
@@ -899,7 +907,12 @@ export default function PurchaseInvoicePage() {
 
       {/* Line items */}
       <div className="minimal-card">
-        <div className="section-heading">Line items</div>
+        <div className="section-heading">
+          Line items
+          {isImportSupplierSelected && (
+            <span className="pi-import-vat-note"><i className="fa-solid fa-lock" /> Import supplier — VAT locked at 0%</span>
+          )}
+        </div>
 
         <div className="pi-lines-table-wrap">
           <table className="pi-lines-table">
@@ -956,7 +969,7 @@ export default function PurchaseInvoicePage() {
                   <td><input className="pi-mini-input" type="number" min="0" step="0.01" value={l.price === 0 ? '' : l.price} onChange={e => setLineField(l.id, 'price', e.target.value === '' ? 0 : parseFloat(e.target.value) || 0)} /></td>
                   <td><input className="pi-mini-input" type="number" min="0" max="100" step="0.1" value={l.discPct} onChange={e => setLineField(l.id, 'discPct', parseFloat(e.target.value) || 0)} /></td>
                   <td className="pi-cell-strong" style={{ textAlign: 'right' }}>{money(lineTaxable(l))}</td>
-                  <td><input className="pi-mini-input" type="number" min="0" max="100" step="0.5" value={!l.itemId ? '' : l.vatPct} onChange={e => setLineField(l.id, 'vatPct', e.target.value === '' ? 0 : parseFloat(e.target.value) || 0)} /></td>
+                  <td><input className="pi-mini-input" type="number" min="0" max="100" step="0.5" disabled={isImportSupplierSelected} value={!l.itemId ? '' : l.vatPct} onChange={e => setLineField(l.id, 'vatPct', e.target.value === '' ? 0 : parseFloat(e.target.value) || 0)} /></td>
                   <td className="pi-cell-muted" style={{ textAlign: 'right' }}>{money(lineVatAmt(l))}</td>
                   <td className="pi-cell-strong" style={{ textAlign: 'right' }}>{money(lineTotal(l))}</td>
                   {mode === 'direct' && (

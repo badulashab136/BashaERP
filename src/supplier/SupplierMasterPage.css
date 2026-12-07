@@ -365,6 +365,7 @@
 .sup-tag-blue   { background: #dbeafe; color: #1d4ed8; }
 .sup-tag-green  { background: #dcfce7; color: #15803d; }
 .sup-tag-red    { background: #fee2e2; color: #b91c1c; }
+.sup-tag-amber  { background: #fef3c7; color: #92400e; }
 
 /* ── Data Table ── */
 .sup-table {

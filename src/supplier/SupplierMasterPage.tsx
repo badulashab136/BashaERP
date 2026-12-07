@@ -16,6 +16,12 @@ export interface SupplierRecord {
   id: string;
   nameEn: string; nameAr: string; accountCode: string; cr: string; unified: string; vat: string; zatcaName: string;
   vendorCategory: string; vendorGroup: string; sinceDate: string;
+  /** Drives automatic VAT handling on Purchase Order / Purchase Invoice line
+   * items: an Import supplier locks every line at 0% VAT (import VAT is
+   * self-assessed separately, not charged on the purchase document). Optional
+   * so existing records without it fall back to the country-based check that
+   * used to decide this — see isImportSupplierRef() in the purchase pages. */
+  supplierType?: 'Local' | 'Import';
   bldgNo: string; addNo: string; street: string; district: string; city: string; region: string; zone: string; postal: string; poBox: string; country: string;
   contacts: Contact[];
   priceList: string; creditLimit: number; balance: number; manualStatus: string; activeStatus: boolean;
@@ -266,6 +272,7 @@ export default function SupplierMasterPage() {
   /* vendor category / group — manageable lookups (add / rename / delete) */
   const [vendorCategory, setVendorCategory] = useState('');
   const [vendorGroup,    setVendorGroup]     = useState('');
+  const [supplierType,   setSupplierType]    = useState<'Local' | 'Import'>('Local');
   const [vendorCategories, setVendorCategories] = useState<VendorLookup[]>(() => loadVendorCategories());
   const [vendorGroups,     setVendorGroups]     = useState<VendorLookup[]>(() => loadVendorGroups());
   const [miniPopover, setMiniPopover] = useState<'category'|'group'|null>(null);
@@ -422,6 +429,7 @@ export default function SupplierMasterPage() {
     setPriceList(() => { try { return localStorage.getItem('ksa_erp_company_defaults_v1_paymentTerms') || 'Net 30'; } catch { return 'Net 30'; } });
     setCreditLimit(0); setBalance(0); setManualStatus('Active');
     setCrFiles([]); setVatFiles([]); setWathiqFiles([]);
+    setSupplierType('Local');
   }
 
   function loadRecordIntoForm(r: SupplierRecord) {
@@ -430,6 +438,9 @@ export default function SupplierMasterPage() {
     setSinceDate(r.sinceDate);
     setNameEn(r.nameEn); setNameAr(r.nameAr); setAccountCode(r.accountCode); setCr(r.cr); setUnified(r.unified); setVat(r.vat); setZatcaName(r.zatcaName);
     setVendorCategory(r.vendorCategory); setVendorGroup(r.vendorGroup);
+    // Legacy records saved before this field existed fall back to the old
+    // country-based guess, so behavior doesn't silently change for them.
+    setSupplierType(r.supplierType || (r.country && r.country.trim() && r.country.trim().toLowerCase() !== 'saudi arabia' ? 'Import' : 'Local'));
     setBldgNo(r.bldgNo); setAddNo(r.addNo); setStreet(r.street); setDistrict(r.district); setCity(r.city); setRegion(r.region); setZone(r.zone); setPostal(r.postal); setPoBox(r.poBox); setCountry(r.country || 'Saudi Arabia');
     setContacts(r.contacts);
     setPriceList(r.priceList); setCreditLimit(r.creditLimit); setBalance(r.balance); setManualStatus(r.manualStatus);
@@ -439,7 +450,7 @@ export default function SupplierMasterPage() {
   function buildRecordFromForm(id: string): SupplierRecord {
     return {
       id, nameEn, nameAr, accountCode, cr, unified, vat, zatcaName,
-      vendorCategory, vendorGroup, sinceDate,
+      vendorCategory, vendorGroup, sinceDate, supplierType,
       bldgNo, addNo, street, district, city, region, zone, postal, poBox, country,
       contacts, priceList, creditLimit, balance, manualStatus, activeStatus,
       crFiles, vatFiles, wathiqFiles,
@@ -555,7 +566,10 @@ export default function SupplierMasterPage() {
           <tbody>
             {filteredSuppliers.map(s => (
               <tr key={s.id}>
-                <td style={{ fontWeight: 600, color: '#111827' }}>{s.nameEn || '—'}</td>
+                <td style={{ fontWeight: 600, color: '#111827' }}>
+                  {s.nameEn || '—'}
+                  {s.supplierType === 'Import' && <span className="sup-tag sup-tag-amber" style={{ marginLeft: 6, fontSize: 10 }}>Import</span>}
+                </td>
                 <td>{s.cr || '—'}</td>
                 <td>{s.vat || '—'}</td>
                 <td>{s.vendorCategory || '—'}</td>
@@ -748,6 +762,12 @@ export default function SupplierMasterPage() {
                     </div>
                   </div>
                 )}
+              </div>
+              <div className="sup-field">
+                <label><span>Supplier Type <span className="sup-req">*</span></span></label>
+                <Dropdown value={supplierType} onChange={v => setSupplierType(v as 'Local' | 'Import')}
+                  options={['Local', 'Import']} />
+                <p className="sup-field-hint">Import locks every Purchase Order / Purchase Invoice line for this supplier at 0% VAT — import VAT is self-assessed separately, not charged on the document.</p>
               </div>
               <div className="sup-field">
                 <label>
