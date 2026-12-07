@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import './PurchaseOrderPage.css';
 import '../shared/printDocument.css';
+import './PurchaseOrderPrint.css';
 import Dropdown from '../components/Dropdown';
 import SearchableDropdown from '../components/SearchableDropdown';
 import { loadCompanyHeader, loadApprovalRulesCache } from '../company/CompanyProfilePage';
@@ -1205,8 +1206,11 @@ export default function PurchaseOrderPage() {
       )}
     </div>
 
-    {/* ── Print view — shown only when printing (see @media print), built from the live form ── */}
-    <div className="print-doc">
+    {/* ── Print view — shown only when printing (see @media print), built from the live form ──
+         po-print-doc: scopes PurchaseOrderPrint.css overrides to this document only, so the
+         "exact match to reference mockup" styling doesn't bleed into GRN/PI/SO/DN/SI/CN, which
+         still use the shared printDocument.css look unchanged. ── */}
+    <div className="print-doc po-print-doc">
       <div className="page">
         <div className="header-top">
           <div className="company-info-block">
