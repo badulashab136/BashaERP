@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import './SalesOrderPage.css';
 import '../shared/printDocument.css';
 import Dropdown from '../components/Dropdown';
@@ -394,6 +394,7 @@ export default function SalesOrderPage() {
   const navigate = useNavigate();
   const [linkedDNs, setLinkedDNs] = useState<LinkedDoc[]>([]);
   const [linkedInvoices, setLinkedInvoices] = useState<LinkedDoc[]>([]);
+  const [searchParams, setSearchParams] = useSearchParams();
 
   useEffect(() => {
     setItems(loadStockItemRefs());
@@ -401,6 +402,14 @@ export default function SalesOrderPage() {
     setCustomers(loadCustomerRefs());
     setApproverNames(loadApproverNames());
   }, [view]);
+
+  /* Opened via the mobile floating "New Sales Order" button (?new=1). */
+  useEffect(() => {
+    if (searchParams.get('new') !== '1') return;
+    openNew();
+    setSearchParams(params => { params.delete('new'); return params; }, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
 
   useEffect(() => {
     if (view === 'form' && form.id) {

@@ -322,6 +322,27 @@ export function Shell() {
     }
   }
 
+  // ── Mobile floating action button ──────────────────────────────────────────
+  // A single primary "create" shortcut that floats above the bottom tab bar,
+  // contextual to whichever transaction screen is currently open (Vyapar-style
+  // "Add New Sale" button) — hidden on screens with no single obvious "new"
+  // action (Dashboard, reports, masters, read-only views).
+  const FAB_TARGETS: Record<string, string> = {
+    salesorder: 'New Sales Order',
+    deliverynote: 'New Delivery Note',
+    salesinvoice: 'New Sales Invoice',
+    creditnote: 'New Credit Note',
+    purchaseorder: 'New Purchase Order',
+    grn: 'New GRN',
+    purchaseinvoice: 'New Purchase Invoice',
+  };
+  const fabLabel = currentScreenKey ? FAB_TARGETS[currentScreenKey] : undefined;
+  function handleFabTap() {
+    if (!currentScreenKey) return;
+    const s = SCREENS[currentScreenKey];
+    if (s?.to) navigate(`${s.to}?new=1`);
+  }
+
   // Shared footer block (role, email, sync) — shown at the bottom of the
   // desktop rail, and reused inside the mobile "More" sheet where it stands
   // in for an "Account" tab.
@@ -447,6 +468,14 @@ export function Shell() {
               </div>
             </div>
           </>
+        )}
+
+        {/* ── Floating primary action button ── */}
+        {fabLabel && !sheetFor && (
+          <button className="sb-fab" onClick={handleFabTap}>
+            <i className="fa-solid fa-plus"></i>
+            <span>{fabLabel}</span>
+          </button>
         )}
 
         {/* ── Bottom tab bar ── */}

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import './PurchaseOrderPage.css';
 import '../shared/printDocument.css';
 import './PurchaseOrderPrint.css';
@@ -441,6 +441,15 @@ export default function PurchaseOrderPage() {
   const [linkedGrns, setLinkedGrns] = useState<LinkedDoc[]>([]);
   const [linkedShipments, setLinkedShipments] = useState<LinkedDoc[]>([]);
   const [linkedInvoices, setLinkedInvoices] = useState<LinkedDoc[]>([]);
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  /* Opened via the mobile floating "New Purchase Order" button (?new=1). */
+  useEffect(() => {
+    if (searchParams.get('new') !== '1') return;
+    openNew();
+    setSearchParams(params => { params.delete('new'); return params; }, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
 
   useEffect(() => {
     setItems(loadStockItemRefs());

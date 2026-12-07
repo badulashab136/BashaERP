@@ -363,6 +363,14 @@ export default function CreditNotePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
 
+  /* Opened via the mobile floating "New Credit Note" button (?new=1). */
+  useEffect(() => {
+    if (searchParams.get('new') !== '1') return;
+    openNew();
+    setSearchParams(params => { params.delete('new'); return params; }, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams]);
+
   function toast(msg: string) {
     const id = ++toastRef.current;
     setToasts(t => [...t, { id, msg }]);
