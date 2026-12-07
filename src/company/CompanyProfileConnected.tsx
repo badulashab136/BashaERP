@@ -6,8 +6,10 @@ import { CompanyProfilePage } from './CompanyProfilePage';
 // login required) renders CompanyProfilePage directly with no companyId,
 // so it still falls back to localStorage there.
 export function CompanyProfileConnected() {
-  const { loading, company } = useCompany();
+  const { loading, company, reload } = useCompany();
   if (loading) return <p className="empty">Loading…</p>;
   if (!company) return <p className="empty">No company selected.</p>;
-  return <CompanyProfilePage companyId={company.companyId} />;
+  // Refresh membership data after a save so the header's company name/logo
+  // (which come from this same companies row) pick up the change right away.
+  return <CompanyProfilePage companyId={company.companyId} onSaved={reload} />;
 }

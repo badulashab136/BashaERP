@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { chooseCompany, companyFormError, type Membership } from './companyChoice';
 
-const a: Membership = { companyId: 'a', name: 'Soudal', vatNumber: null, role: 'admin' };
-const b: Membership = { companyId: 'b', name: 'Kayal', vatNumber: null, role: 'viewer' };
+const a: Membership = { companyId: 'a', name: 'Soudal', vatNumber: null, role: 'admin', logoUrl: null };
+const b: Membership = { companyId: 'b', name: 'Kayal', vatNumber: null, role: 'viewer', logoUrl: null };
 
 describe('chooseCompany', () => {
   it('asks to create a company when the user has none', () => {

@@ -60,7 +60,7 @@ export function CompanyProvider({ children }: { children: ReactNode }) {
         const companyIds = roleRows.map((r: { company_id: string }) => r.company_id);
         const { data: companyRows, error: companyError } = await supabase!
           .from('companies')
-          .select('id, name_en, vat_number')
+          .select('id, name_en, vat_number, logo_url')
           .in('id', companyIds);
         if (!active) return;
         if (companyError) {
@@ -69,12 +69,14 @@ export function CompanyProvider({ children }: { children: ReactNode }) {
           setLoading(false);
           return;
         }
-        const companyMap = new Map((companyRows ?? []).map((c: { id: string; name_en: string; vat_number: string | null }) => [c.id, c]));
+        const companyMap = new Map(
+          (companyRows ?? []).map((c: { id: string; name_en: string; vat_number: string | null; logo_url: string | null }) => [c.id, c]),
+        );
         const memberships: Membership[] = roleRows
           .map((r: { company_id: string; role: string }) => {
             const co = companyMap.get(r.company_id);
             if (!co) return null;
-            return { companyId: co.id, name: co.name_en, vatNumber: co.vat_number, role: r.role };
+            return { companyId: co.id, name: co.name_en, vatNumber: co.vat_number, logoUrl: co.logo_url, role: r.role };
           })
           .filter(Boolean) as Membership[];
         setMemberships(memberships.sort((a, b) => a.name.localeCompare(b.name)));

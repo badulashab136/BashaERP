@@ -255,9 +255,12 @@ interface CompanyProfilePageProps {
   // When supplied (reached from inside the signed-in app at /company), the
   // page loads from and saves to Supabase instead of localStorage.
   companyId?: string;
+  // Called after a successful Supabase save, so the caller can refresh
+  // anything derived from the company (e.g. the app header's company name).
+  onSaved?: () => void;
 }
 
-export function CompanyProfilePage({ companyId }: CompanyProfilePageProps = {}) {
+export function CompanyProfilePage({ companyId, onSaved }: CompanyProfilePageProps = {}) {
   const [tab, setTab] = useState<'profile' | 'letterhead'>('profile');
   const [profile, setProfile] = useState<ProfileFields>(companyId ? { ...DEFAULT_PROFILE, nameEn: '', nameAr: '' } : DEFAULT_PROFILE);
   const [branches, setBranches] = useState<Branch[]>(companyId ? [] : DEFAULT_BRANCHES);
@@ -408,6 +411,7 @@ export function CompanyProfilePage({ companyId }: CompanyProfilePageProps = {}) 
         setSavePill('Save failed');
       } else {
         setSavePill('Saved ✓');
+        onSaved?.();
       }
       setAuditStamp(
         'Last Altered: USR-104 (' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ')',

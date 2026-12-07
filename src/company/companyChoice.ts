@@ -4,6 +4,7 @@ export interface Membership {
   name: string;
   vatNumber: string | null;
   role: string;
+  logoUrl: string | null;
 }
 
 // What to show after sign-in: the create form, a list to pick from, or the company to open.
