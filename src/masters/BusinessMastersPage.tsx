@@ -4,7 +4,7 @@ import './businessMasters.css';
 
 type Nature = 'Assets' | 'Liabilities' | 'Income' | 'Expenses';
 type DrCr = 'Dr' | 'Cr';
-type Tab = 'ledger' | 'stock' | 'costcenter';
+type Tab = 'ledger' | 'stock';
 
 interface GroupLite {
   id: string;
@@ -1487,16 +1487,6 @@ function StockMasterTab({ companyId }: StockMasterTabProps) {
   );
 }
 
-function CostCenterTab() {
-  return (
-    <div className="bm-sec-box">
-      <div className="bm-placeholder">
-        Cost Center is coming soon — share the mockup for this tab and it'll be built the same way as Ledger Master.
-      </div>
-    </div>
-  );
-}
-
 interface BusinessMastersPageProps {
   companyId: string;
 }
@@ -1518,13 +1508,11 @@ export function BusinessMastersPage({ companyId }: BusinessMastersPageProps) {
         <div className="bm-tab-bar">
           <button type="button" className={`bm-tab-btn${tab === 'ledger' ? ' bm-active' : ''}`} onClick={() => setTab('ledger')}>Ledger Master</button>
           <button type="button" className={`bm-tab-btn${tab === 'stock' ? ' bm-active' : ''}`} onClick={() => setTab('stock')}>Stock Master</button>
-          <button type="button" className={`bm-tab-btn${tab === 'costcenter' ? ' bm-active' : ''}`} onClick={() => setTab('costcenter')}>Cost Center</button>
         </div>
 
         <div className="bm-workspace">
           {tab === 'ledger' && <LedgerMasterTab companyId={companyId} />}
           {tab === 'stock' && <StockMasterTab companyId={companyId} />}
-          {tab === 'costcenter' && <CostCenterTab />}
         </div>
 
         <div className="bm-foot-bar">
