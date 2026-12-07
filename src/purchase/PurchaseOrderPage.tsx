@@ -69,7 +69,7 @@ interface PurchaseOrder {
 }
 
 /* ─── Shared-store reference data this module reads (read-only) ─── */
-interface StockItemRef { id: string; nameEn: string; skuCode: string; baseUom: string; wholesaleRate: number; stdCost: number; vatRate: number; }
+interface StockItemRef { id: string; nameEn: string; skuCode: string; baseUom: string; wholesaleRate: number; stdCost: number; vatRate: number; stockQty: number; }
 interface WarehouseRef { id: string; code: string; nameEn: string; active: boolean; city?: string; address?: string; }
 
 const PO_STORAGE = 'ksa_erp_purchase_orders_v1';
@@ -89,6 +89,7 @@ function loadStockItemRefs(): StockItemRef[] {
           id: it.id, nameEn: it.nameEn, skuCode: it.skuCode,
           baseUom: it.baseUom, wholesaleRate: it.wholesaleRate || 0, stdCost: it.stdCost || 0,
           vatRate: typeof it.vatRate === 'number' ? it.vatRate : 0,
+          stockQty: Array.isArray(it.godowns) ? it.godowns.reduce((s: number, g: any) => s + (Number(g.qty) || 0), 0) : 0,
         }));
       }
     }
@@ -125,6 +126,7 @@ function loadDefaultPOApprover(): string {
    supplier picker is the real master list, not a separate directory ─── */
 interface SupplierRef {
   id: string; nameEn: string; vendorGroup: string; vat: string; cr: string; address: string; priceList: string; country: string;
+  city?: string;
   supplierType?: 'Local' | 'Import';
   contacts: { name: string; phone: string; email: string; primary: boolean }[];
 }
@@ -153,6 +155,7 @@ function loadSupplierRefs(): SupplierRef[] {
         return data.map((s: any) => ({
           id: s.id, nameEn: s.nameEn, vendorGroup: s.vendorGroup || '', vat: s.vat, cr: s.cr,
           address: composeAddress(s), priceList: s.priceList, country: s.country || 'Saudi Arabia',
+          city: s.city || '',
           supplierType: s.supplierType,
           contacts: Array.isArray(s.contacts) ? s.contacts : [],
         }));
@@ -752,6 +755,15 @@ export default function PurchaseOrderPage() {
             <div className="po-inline-value">
               <SearchableDropdown
                 options={suppliers.map(s => s.nameEn)}
+                getMeta={opt => {
+                  const s = suppliers.find(x => x.nameEn === opt);
+                  if (!s) return undefined;
+                  const loc = [s.city, s.country].filter(Boolean).join(', ');
+                  return {
+                    badge: s.supplierType === 'Import' ? 'Import' : (s.vendorGroup || 'Local'),
+                    sublabel: [s.vat ? `VAT: ${s.vat}` : '', loc].filter(Boolean).join(' · '),
+                  };
+                }}
                 value={form.supplierName}
                 onChange={v => {
                   const match = suppliers.find(s => s.nameEn === v);
@@ -941,6 +953,14 @@ export default function PurchaseOrderPage() {
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <SearchableDropdown
                           options={items.map(i => i.nameEn)}
+                          getMeta={opt => {
+                            const it = items.find(x => x.nameEn === opt);
+                            if (!it) return undefined;
+                            return {
+                              badge: it.skuCode,
+                              sublabel: `Unit: ${it.baseUom || '—'} · Rate: SAR ${it.stdCost.toFixed(2)} · Stock: ${it.stockQty.toLocaleString()} ${it.baseUom || ''}`.trim(),
+                            };
+                          }}
                           value={l.description}
                           onChange={v => setLineItem(l.id, v)}
                           placeholder={items.length ? 'Search or add item' : 'No stock items set up yet'}

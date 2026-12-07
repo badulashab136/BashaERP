@@ -147,10 +147,11 @@ function loadAnySO(soId: string): SORef | undefined {
    with the same localStorage the Sales Order page reads, so a Direct
    Invoice's customer/item pickers are the real masters, not a copy. ─── */
 const ITEM_STORAGE = 'tallyprime_ksa_stock_items_v2';
-interface StockItemRef { id: string; nameEn: string; skuCode: string; baseUom: string; stdSellingPrice: number; wholesaleRate: number; vatRate: number; }
+interface StockItemRef { id: string; nameEn: string; skuCode: string; baseUom: string; stdSellingPrice: number; wholesaleRate: number; vatRate: number; stockQty: number; }
 interface CustomerRef {
   id: string; nameEn: string; segment: string; vat: string; cr: string; address: string; paymentTerms: string;
   creditLimit: number; balance: number; salesman: string; requiresApproval: boolean; manualStatus: string;
+  city?: string;
   contacts: { name: string; phone: string; email: string; primary: boolean }[];
 }
 function composeAddress(c: any): string {
@@ -168,6 +169,7 @@ function loadCustomerRefs(): CustomerRef[] {
           address: composeAddress(c), paymentTerms: c.paymentTerms,
           creditLimit: c.creditLimit || 0, balance: c.balance || 0, salesman: c.salesman || '',
           requiresApproval: !!c.requiresApproval, manualStatus: c.manualStatus || 'Active',
+          city: c.city || '',
           contacts: Array.isArray(c.contacts) ? c.contacts : [],
         }));
       }
@@ -189,6 +191,7 @@ function loadStockItemRefs(): StockItemRef[] {
           id: it.id, nameEn: it.nameEn, skuCode: it.skuCode, baseUom: it.baseUom,
           stdSellingPrice: it.stdSellingPrice || 0, wholesaleRate: it.wholesaleRate || 0,
           vatRate: typeof it.vatRate === 'number' ? it.vatRate : 0,
+          stockQty: Array.isArray(it.godowns) ? it.godowns.reduce((s: number, g: any) => s + (Number(g.qty) || 0), 0) : 0,
         }));
       }
     }
@@ -1058,6 +1061,14 @@ export default function SalesInvoicePage() {
               {mode === 'direct' ? (
                 <SearchableDropdown
                   options={scopedCustomers.map(c => c.nameEn)}
+                  getMeta={opt => {
+                    const c = scopedCustomers.find(x => x.nameEn === opt);
+                    if (!c) return undefined;
+                    return {
+                      badge: c.segment || undefined,
+                      sublabel: [c.vat ? `VAT: ${c.vat}` : '', c.city].filter(Boolean).join(' · '),
+                    };
+                  }}
                   value={form.customerName}
                   onChange={selectCustomerDirect}
                   placeholder="Search or add a customer"
@@ -1251,6 +1262,15 @@ export default function SalesInvoicePage() {
                         {mode === 'direct' ? (
                           <SearchableDropdown
                             options={items.map(i => i.nameEn)}
+                            getMeta={opt => {
+                              const it = items.find(x => x.nameEn === opt);
+                              if (!it) return undefined;
+                              const rate = it.stdSellingPrice || it.wholesaleRate || 0;
+                              return {
+                                badge: it.skuCode,
+                                sublabel: `Unit: ${it.baseUom || '—'} · Rate: SAR ${rate.toFixed(2)} · Stock: ${it.stockQty.toLocaleString()} ${it.baseUom || ''}`.trim(),
+                              };
+                            }}
                             value={l.description}
                             onChange={v => setLineItemDirect(l.id, v)}
                             placeholder={items.length ? 'Search or add item' : 'No stock items set up yet'}

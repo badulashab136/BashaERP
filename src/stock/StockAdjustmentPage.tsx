@@ -20,7 +20,7 @@ import { ErrorBanner } from '../shared/ui';
    live in this same stockLedgerEntries array, so they're filtered out of the
    history below rather than deleted. ─── */
 
-interface StockItemRef { id: string; nameEn: string; skuCode: string; stockLedgerEntries: StockLedgerEntry[]; }
+interface StockItemRef { id: string; nameEn: string; skuCode: string; baseUom: string; stockQty: number; stockLedgerEntries: StockLedgerEntry[]; }
 interface WarehouseRef { id: string; code: string; nameEn: string; active: boolean; }
 
 const ITEM_STORAGE = 'tallyprime_ksa_stock_items_v2';
@@ -33,7 +33,8 @@ function loadItemRefs(): StockItemRef[] {
       const data = JSON.parse(raw);
       if (Array.isArray(data)) {
         return data.map((it: any) => ({
-          id: it.id, nameEn: it.nameEn, skuCode: it.skuCode,
+          id: it.id, nameEn: it.nameEn, skuCode: it.skuCode, baseUom: it.baseUom || '',
+          stockQty: Array.isArray(it.godowns) ? it.godowns.reduce((s: number, g: any) => s + (Number(g.qty) || 0), 0) : 0,
           stockLedgerEntries: Array.isArray(it.stockLedgerEntries) ? it.stockLedgerEntries : [],
         }));
       }
@@ -174,6 +175,14 @@ export default function StockAdjustmentPage() {
             <label className="sadj-label">Stock item *</label>
             <SearchableDropdown
               options={items.map(i => i.nameEn)}
+              getMeta={opt => {
+                const it = items.find(x => x.nameEn === opt);
+                if (!it) return undefined;
+                return {
+                  badge: it.skuCode,
+                  sublabel: `Unit: ${it.baseUom || '—'} · Stock: ${it.stockQty.toLocaleString()} ${it.baseUom || ''}`.trim(),
+                };
+              }}
               value={itemName}
               onChange={setItemName}
               placeholder="Search a stock item"

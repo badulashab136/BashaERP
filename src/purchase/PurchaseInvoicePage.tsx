@@ -118,9 +118,10 @@ function loadEligiblePOs(): PORef[] {
    Invoice's supplier/item pickers are the real masters, not a copy. ─── */
 const ITEM_STORAGE = 'tallyprime_ksa_stock_items_v2';
 const SUPPLIER_STORAGE = 'ksa_erp_suppliers_v1';
-interface StockItemRef { id: string; nameEn: string; skuCode: string; baseUom: string; wholesaleRate: number; stdCost: number; vatRate: number; }
+interface StockItemRef { id: string; nameEn: string; skuCode: string; baseUom: string; wholesaleRate: number; stdCost: number; vatRate: number; stockQty: number; }
 interface SupplierRef {
   id: string; nameEn: string; vendorGroup: string; vat: string; cr: string; address: string; priceList: string; country: string;
+  city?: string;
   supplierType?: 'Local' | 'Import';
   contacts: { name: string; phone: string; email: string; primary: boolean }[];
 }
@@ -146,6 +147,7 @@ function loadSupplierRefs(): SupplierRef[] {
         return data.map((s: any) => ({
           id: s.id, nameEn: s.nameEn, vendorGroup: s.vendorGroup || '', vat: s.vat, cr: s.cr,
           address: composeAddress(s), priceList: s.priceList, country: s.country || 'Saudi Arabia',
+          city: s.city || '',
           supplierType: s.supplierType,
           contacts: Array.isArray(s.contacts) ? s.contacts : [],
         }));
@@ -168,6 +170,7 @@ function loadStockItemRefs(): StockItemRef[] {
           id: it.id, nameEn: it.nameEn, skuCode: it.skuCode, baseUom: it.baseUom,
           wholesaleRate: it.wholesaleRate || 0, stdCost: it.stdCost || 0,
           vatRate: typeof it.vatRate === 'number' ? it.vatRate : 0,
+          stockQty: Array.isArray(it.godowns) ? it.godowns.reduce((s: number, g: any) => s + (Number(g.qty) || 0), 0) : 0,
         }));
       }
     }
@@ -815,6 +818,15 @@ export default function PurchaseInvoicePage() {
               {mode === 'direct' ? (
                 <SearchableDropdown
                   options={suppliers.map(s => s.nameEn)}
+                  getMeta={opt => {
+                    const s = suppliers.find(x => x.nameEn === opt);
+                    if (!s) return undefined;
+                    const loc = [s.city, s.country].filter(Boolean).join(', ');
+                    return {
+                      badge: s.supplierType === 'Import' ? 'Import' : (s.vendorGroup || 'Local'),
+                      sublabel: [s.vat ? `VAT: ${s.vat}` : '', loc].filter(Boolean).join(' · '),
+                    };
+                  }}
                   value={form.supplierName}
                   onChange={selectSupplierDirect}
                   placeholder="Search or add a supplier"
@@ -981,6 +993,14 @@ export default function PurchaseInvoicePage() {
                         {mode === 'direct' ? (
                           <SearchableDropdown
                             options={items.map(i => i.nameEn)}
+                            getMeta={opt => {
+                              const it = items.find(x => x.nameEn === opt);
+                              if (!it) return undefined;
+                              return {
+                                badge: it.skuCode,
+                                sublabel: `Unit: ${it.baseUom || '—'} · Rate: SAR ${it.stdCost.toFixed(2)} · Stock: ${it.stockQty.toLocaleString()} ${it.baseUom || ''}`.trim(),
+                              };
+                            }}
                             value={l.description}
                             onChange={v => setLineItemDirect(l.id, v)}
                             placeholder={items.length ? 'Search or add item' : 'No stock items set up yet'}

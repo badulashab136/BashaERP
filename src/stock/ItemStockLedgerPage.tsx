@@ -139,6 +139,12 @@ export default function ItemStockLedgerPage() {
           <label className="isl-picker-label">Stock item</label>
           <SearchableDropdown
             options={items.map(it => `${it.nameEn} (${it.skuCode})`)}
+            getMeta={opt => {
+              const it = items.find(x => `${x.nameEn} (${x.skuCode})` === opt);
+              if (!it) return undefined;
+              const stockQty = it.godowns.reduce((s, g) => s + g.qty, 0);
+              return { sublabel: `Unit: ${it.baseUom || '—'} · Stock: ${stockQty.toLocaleString()} ${it.baseUom || ''}`.trim() };
+            }}
             value={item ? `${item.nameEn} (${item.skuCode})` : ''}
             onChange={(v) => {
               const found = items.find(it => `${it.nameEn} (${it.skuCode})` === v);

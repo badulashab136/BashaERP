@@ -11,7 +11,7 @@ import { fetchUserProfile } from '../lib/userProfiles';
    computed straight from `sales_documents` — no separate ledger table. ─── */
 
 const CUSTOMER_STORAGE = 'ksa_erp_customers_v1';
-interface CustomerRef { id: string; nameEn: string; salesman: string; balance: number; creditLimit: number; manualStatus: string }
+interface CustomerRef { id: string; nameEn: string; salesman: string; balance: number; creditLimit: number; manualStatus: string; segment?: string; vat?: string; city?: string }
 function loadCustomerRefs(): CustomerRef[] {
   try {
     const raw = localStorage.getItem(CUSTOMER_STORAGE);
@@ -20,6 +20,7 @@ function loadCustomerRefs(): CustomerRef[] {
     return data.map((c: any) => ({
       id: c.id, nameEn: c.nameEn, salesman: c.salesman || '', balance: c.balance || 0,
       creditLimit: c.creditLimit || 0, manualStatus: c.manualStatus || 'Active',
+      segment: c.segment || '', vat: c.vat || '', city: c.city || '',
     }));
   } catch { return []; }
 }
@@ -126,6 +127,14 @@ export default function CustomerStatementPage() {
         <label className="stmt-picker-label">Customer</label>
         <SearchableDropdown
           options={customers.map(c => c.nameEn)}
+          getMeta={opt => {
+            const c = customers.find(x => x.nameEn === opt);
+            if (!c) return undefined;
+            return {
+              badge: c.segment || undefined,
+              sublabel: [c.vat ? `VAT: ${c.vat}` : '', c.city].filter(Boolean).join(' · '),
+            };
+          }}
           value={customer?.nameEn || ''}
           onChange={(name) => setCustomerId(customers.find(c => c.nameEn === name)?.id || '')}
           placeholder="Select a customer…"

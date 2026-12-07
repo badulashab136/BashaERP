@@ -87,9 +87,10 @@ const STATUSES: DNStatus[] = ['Draft', 'Pending Approval', 'Approved', 'Rejected
 interface CustomerRef {
   id: string; nameEn: string; segment: string; vat: string; cr: string; address: string; salesman: string;
   creditLimit: number; balance: number; requiresApproval: boolean; manualStatus: string;
+  city?: string;
   contacts: { name: string; phone: string; email: string; primary: boolean }[];
 }
-interface StockItemRef { id: string; nameEn: string; skuCode: string; baseUom: string; stdSellingPrice: number; wholesaleRate: number; }
+interface StockItemRef { id: string; nameEn: string; skuCode: string; baseUom: string; stdSellingPrice: number; wholesaleRate: number; stockQty: number; }
 
 function composeAddress(c: any): string {
   const parts = [[c.bldgNo, c.street].filter(Boolean).join(' '), c.district, c.city, c.region, c.postal].filter((p: string) => p && p.trim());
@@ -106,6 +107,7 @@ function loadCustomerRefs(): CustomerRef[] {
           address: composeAddress(c), salesman: c.salesman || '',
           creditLimit: c.creditLimit || 0, balance: c.balance || 0, requiresApproval: !!c.requiresApproval,
           manualStatus: c.manualStatus || 'Active',
+          city: c.city || '',
           contacts: Array.isArray(c.contacts) ? c.contacts : [],
         }));
       }
@@ -126,6 +128,7 @@ function loadStockItemRefs(): StockItemRef[] {
         return data.filter((it: any) => it.active !== false).map((it: any) => ({
           id: it.id, nameEn: it.nameEn, skuCode: it.skuCode, baseUom: it.baseUom,
           stdSellingPrice: it.stdSellingPrice || 0, wholesaleRate: it.wholesaleRate || 0,
+          stockQty: Array.isArray(it.godowns) ? it.godowns.reduce((s: number, g: any) => s + (Number(g.qty) || 0), 0) : 0,
         }));
       }
     }
@@ -808,6 +811,14 @@ export default function DeliveryNotePage() {
               {mode === 'direct' ? (
                 <SearchableDropdown
                   options={scopedCustomers.map(c => c.nameEn)}
+                  getMeta={opt => {
+                    const c = scopedCustomers.find(x => x.nameEn === opt);
+                    if (!c) return undefined;
+                    return {
+                      badge: c.segment || undefined,
+                      sublabel: [c.vat ? `VAT: ${c.vat}` : '', c.city].filter(Boolean).join(' · '),
+                    };
+                  }}
                   value={form.customerName}
                   onChange={selectCustomerDirect}
                   placeholder="Search or add a customer"
@@ -958,6 +969,15 @@ export default function DeliveryNotePage() {
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <SearchableDropdown
                           options={items.map(i => i.nameEn)}
+                          getMeta={opt => {
+                            const it = items.find(x => x.nameEn === opt);
+                            if (!it) return undefined;
+                            const rate = it.stdSellingPrice || it.wholesaleRate || 0;
+                            return {
+                              badge: it.skuCode,
+                              sublabel: `Unit: ${it.baseUom || '—'} · Rate: SAR ${rate.toFixed(2)} · Stock: ${it.stockQty.toLocaleString()} ${it.baseUom || ''}`.trim(),
+                            };
+                          }}
                           value={l.description}
                           onChange={v => setLineItemDirect(l.id, v)}
                           placeholder={items.length ? 'Search or add item' : 'No stock items set up yet'}

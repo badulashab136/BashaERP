@@ -21,6 +21,14 @@ interface SearchableDropdownProps {
    */
   onAddNew?: (value: string) => void;
   addNewLabel?: (query: string) => string;
+  /**
+   * Optional rich display for each option row: a small badge (top-right,
+   * e.g. a vendor/customer group, or a stock item's SKU code) and a
+   * one-line subtext underneath the name (e.g. "VAT: ... · City, Country"
+   * or "Unit: PCS · Rate: SAR 20.00 · Stock: 1,450 PCS"). When omitted,
+   * a row renders as plain text, same as before.
+   */
+  getMeta?: (option: string) => { badge?: string; sublabel?: string } | undefined;
 }
 
 /**
@@ -31,7 +39,7 @@ interface SearchableDropdownProps {
 export default function SearchableDropdown({
   value, onChange, options, placeholder = 'Search…', style, className = '',
   disabled, allowFreeText = true, emptyLabel = 'No matches',
-  onAddNew, addNewLabel = q => `+ Add "${q}"`,
+  onAddNew, addNewLabel = q => `+ Add "${q}"`, getMeta,
 }: SearchableDropdownProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState(value);
@@ -148,18 +156,39 @@ export default function SearchableDropdown({
             opacity: 1, transform: 'none', pointerEvents: 'auto', zIndex: 2000,
           }}
         >
-          {filtered.map(opt => (
-            <button
-              key={opt}
-              type="button"
-              role="option"
-              aria-selected={opt === value}
-              className={`erp-dropdown-item ${opt === value ? 'selected' : ''}`}
-              onMouseDown={e => { e.preventDefault(); select(opt); }}
-            >
-              <span>{opt}</span>
-            </button>
-          ))}
+          {filtered.map(opt => {
+            const meta = getMeta?.(opt);
+            if (!meta || (!meta.badge && !meta.sublabel)) {
+              return (
+                <button
+                  key={opt}
+                  type="button"
+                  role="option"
+                  aria-selected={opt === value}
+                  className={`erp-dropdown-item ${opt === value ? 'selected' : ''}`}
+                  onMouseDown={e => { e.preventDefault(); select(opt); }}
+                >
+                  <span>{opt}</span>
+                </button>
+              );
+            }
+            return (
+              <button
+                key={opt}
+                type="button"
+                role="option"
+                aria-selected={opt === value}
+                className={`erp-dropdown-item erp-dropdown-item-rich ${opt === value ? 'selected' : ''}`}
+                onMouseDown={e => { e.preventDefault(); select(opt); }}
+              >
+                <div className="erp-dropdown-item-row">
+                  <span className="erp-dropdown-item-name">{opt}</span>
+                  {meta.badge && <span className="erp-dropdown-item-badge">{meta.badge}</span>}
+                </div>
+                {meta.sublabel && <div className="erp-dropdown-item-sub">{meta.sublabel}</div>}
+              </button>
+            );
+          })}
           {filtered.length === 0 && !showAddNew && (
             <div className="erp-dropdown-empty">{emptyLabel}</div>
           )}

@@ -66,7 +66,7 @@ interface SalesOrder {
 }
 
 /* ─── Shared-store reference data this module reads (read-only) ─── */
-interface StockItemRef { id: string; nameEn: string; skuCode: string; baseUom: string; stdSellingPrice: number; wholesaleRate: number; vatRate: number; }
+interface StockItemRef { id: string; nameEn: string; skuCode: string; baseUom: string; stdSellingPrice: number; wholesaleRate: number; vatRate: number; stockQty: number; }
 interface WarehouseRef { id: string; code: string; nameEn: string; active: boolean; city?: string; address?: string; }
 
 const SO_STORAGE = 'ksa_erp_sales_orders_v1';
@@ -86,6 +86,7 @@ function loadStockItemRefs(): StockItemRef[] {
           id: it.id, nameEn: it.nameEn, skuCode: it.skuCode, baseUom: it.baseUom,
           stdSellingPrice: it.stdSellingPrice || 0, wholesaleRate: it.wholesaleRate || 0,
           vatRate: typeof it.vatRate === 'number' ? it.vatRate : 0,
+          stockQty: Array.isArray(it.godowns) ? it.godowns.reduce((s: number, g: any) => s + (Number(g.qty) || 0), 0) : 0,
         }));
       }
     }
@@ -122,6 +123,7 @@ function loadDefaultSOApprover(): string {
 interface CustomerRef {
   id: string; nameEn: string; segment: string; vat: string; cr: string; address: string; paymentTerms: string;
   creditLimit: number; balance: number; salesman: string; manualStatus: string;
+  city?: string;
   contacts: { name: string; phone: string; email: string; primary: boolean }[];
 }
 function composeAddress(c: any): string {
@@ -142,6 +144,7 @@ function loadCustomerRefs(): CustomerRef[] {
           address: composeAddress(c), paymentTerms: c.paymentTerms,
           creditLimit: c.creditLimit || 0, balance: c.balance || 0, salesman: c.salesman || '',
           manualStatus: c.manualStatus || 'Active',
+          city: c.city || '',
           contacts: Array.isArray(c.contacts) ? c.contacts : [],
         }));
       }
@@ -753,6 +756,14 @@ export default function SalesOrderPage() {
             <div className="so-inline-value">
               <SearchableDropdown
                 options={scopedCustomers.map(c => c.nameEn)}
+                getMeta={opt => {
+                  const c = scopedCustomers.find(x => x.nameEn === opt);
+                  if (!c) return undefined;
+                  return {
+                    badge: c.segment || undefined,
+                    sublabel: [c.vat ? `VAT: ${c.vat}` : '', c.city].filter(Boolean).join(' · '),
+                  };
+                }}
                 value={form.customerName}
                 onChange={v => {
                   const match = scopedCustomers.find(c => c.nameEn === v);
@@ -884,6 +895,15 @@ export default function SalesOrderPage() {
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <SearchableDropdown
                           options={items.map(i => i.nameEn)}
+                          getMeta={opt => {
+                            const it = items.find(x => x.nameEn === opt);
+                            if (!it) return undefined;
+                            const rate = it.stdSellingPrice || it.wholesaleRate || 0;
+                            return {
+                              badge: it.skuCode,
+                              sublabel: `Unit: ${it.baseUom || '—'} · Rate: SAR ${rate.toFixed(2)} · Stock: ${it.stockQty.toLocaleString()} ${it.baseUom || ''}`.trim(),
+                            };
+                          }}
                           value={l.description}
                           onChange={v => setLineItem(l.id, v)}
                           placeholder={items.length ? 'Search or add item' : 'No stock items set up yet'}
