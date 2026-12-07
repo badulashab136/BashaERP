@@ -55,6 +55,7 @@ const SCREENS: Record<string, ScreenMeta> = {
   orgchart:  { mod: 'People',  title: 'Organization Chart',  ar: 'الهيكل التنظيمي',         icon: 'fa-sitemap',   prefix: 'ORG-', impact: 'HR View',    desc: 'Full org chart — reporting hierarchy, department filter, zoom/pan canvas, and CSV export.', to: '/orgchart' },
   chat:      { mod: 'People',  title: 'Internal Chat',       ar: 'الدردشة الداخلية',        icon: 'fa-comments',  prefix: 'CHAT-', impact: 'Communication', desc: 'Message other people in the company directly, or post to the company-wide broadcast channel — live, backed by the database.', to: '/chat' },
   team:      { mod: 'Admin',   title: 'Team & Roles',        ar: 'الفريق والأدوار',          icon: 'fa-user-shield', prefix: 'TEAM-', impact: 'Admin', desc: 'Add team members by email and set their role — Admin, General Manager, Sales Manager, Salesman, Purchasing, Inventory, Accountant, Driver, or Viewer.', to: '/team' },
+  styleguide: { mod: 'Admin',  title: 'Style Guide',          ar: 'دليل التصميم',             icon: 'fa-palette',     prefix: 'SG-',   impact: 'Reference', desc: 'Visual conventions the app follows — underline inputs, the one canonical dropdown style, modal sizing, and table column widths — check here before building something new.', to: '/style-guide' },
 };
 
 // ── Sidebar groups ─────────────────────────────────────────────────────────────
@@ -149,6 +150,7 @@ const GROUPS: SbGroup[] = [
     key: 'settings', label: 'Settings', icon: 'fa-user-shield',
     sections: [{ items: [
       { key: 'team', title: 'Team & Roles', icon: 'fa-user-shield' },
+      { key: 'styleguide', title: 'Style Guide', icon: 'fa-palette' },
     ] }],
   },
 ];

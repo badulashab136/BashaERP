@@ -1,0 +1,73 @@
+/* Style Guide page — sg- prefixed, follows the same scoping convention this
+   file itself documents. Read-only reference, no forms to submit. */
+
+.sg-page { padding: 18px 22px 40px; max-width: 1180px; }
+
+.sg-header { margin-bottom: 18px; }
+.sg-header h1 { margin: 0 0 4px; font-size: 20px; font-weight: 700; color: #0f172a; }
+.sg-sub { margin: 0; font-size: 12.5px; color: #64748b; }
+
+.sg-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 14px; }
+@media (max-width: 900px) { .sg-grid { grid-template-columns: 1fr; } }
+
+.sg-card {
+    background: #ffffff; border: 1px solid #e5e7eb; border-radius: 10px;
+    padding: 16px 18px; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+.sg-card h2 { margin: 0 0 8px; font-size: 13.5px; font-weight: 700; color: #1d4ed8; }
+.sg-card p { margin: 0 0 10px; font-size: 11.5px; color: #334155; line-height: 1.55; }
+.sg-card code { background: #f1f5f9; border-radius: 4px; padding: 1px 5px; font-size: 10.5px; color: #0f172a; }
+
+.sg-list { margin: 0 0 10px; padding-left: 18px; font-size: 11.5px; color: #334155; line-height: 1.7; }
+.sg-list li strong { color: #0f172a; }
+
+.sg-code {
+    background: #0f172a; color: #e2e8f0; border-radius: 8px; padding: 10px 12px;
+    font-size: 10.5px; line-height: 1.6; overflow-x: auto; margin: 0 0 10px;
+    font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+}
+
+.sg-note { font-size: 10.5px; color: #64748b; margin: 0; line-height: 1.6; }
+.sg-note strong { color: #0f172a; }
+
+/* Live underline-input demo */
+.sg-demo-row { display: flex; gap: 20px; margin-bottom: 12px; flex-wrap: wrap; }
+.sg-demo-field { display: flex; flex-direction: column; gap: 4px; min-width: 150px; }
+.sg-demo-field label { font-size: 9.5px; font-weight: 600; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.03em; }
+.sg-demo-input {
+    border: none; border-bottom: 1.5px solid #cbd5e1; background: transparent;
+    padding: 3px 2px; font-size: 11.5px; font-weight: 500; color: #0f172a;
+    outline: none; border-radius: 0; font-family: inherit; width: 160px;
+}
+.sg-demo-input-focus { border-bottom-color: #1d4ed8; background: #f8fafc; }
+.sg-demo-caption { font-size: 9px; color: #94a3b8; font-style: italic; }
+
+/* Live dropdown demo (static — just shows the open state) */
+.sg-demo-dropdown { max-width: 260px; margin-bottom: 12px; }
+.sg-dd-trigger {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    border: none; border-bottom: 2px solid #1d4ed8; padding: 7px 2px; font-size: 12px;
+    font-weight: 500; color: #0f172a;
+}
+.sg-dd-menu {
+    border: 1px solid #e5e7eb; border-radius: 10px; margin-top: 4px; padding: 5px;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.08), 0 1px 4px rgba(0,0,0,0.05);
+}
+.sg-dd-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 7px 10px; font-size: 11.5px; color: #111827; border-radius: 6px;
+}
+.sg-dd-selected { background: #eff6ff; color: #1d4ed8; font-weight: 600; }
+
+/* Column-width bars (line-item table proportions, illustrative) */
+.sg-col-bars { display: flex; gap: 2px; font-size: 9px; }
+.sg-col-bar {
+    background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 4px;
+    padding: 6px 4px; text-align: center; color: #4338ca; font-weight: 600;
+    display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap;
+}
+.sg-col-bar-main { background: #e0e7ff; }
+.sg-col-bar span { font-weight: 400; color: #6366f1; font-size: 8.5px; }
+
+.sg-footer { margin-top: 18px; font-size: 10.5px; color: #94a3b8; text-align: center; }
