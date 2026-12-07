@@ -149,6 +149,7 @@
 .pur-row-actions button { border: none; background: none; cursor: pointer; font-size: 10.5px; padding: 2px 4px; }
 .pur-del-btn { color: var(--pur-danger); }
 .pur-text-right { text-align: right; }
+.pur-text-center { text-align: center; }
 
 .pur-badge { padding: 1px 7px; border-radius: 999px; font-size: 9px; font-weight: 700; display: inline-block; white-space: nowrap; }
 .pur-badge-draft { background: #f1f5f9; color: var(--pur-muted); border: 1px solid #e2e8f0; }
@@ -187,6 +188,29 @@
 .pur-line-del { border: none; background: none; color: var(--pur-danger); cursor: pointer; font-size: 11px; }
 .pur-totals-row { display: flex; justify-content: flex-end; gap: 18px; padding: 6px 4px 2px; font-size: 10.5px; flex-wrap: wrap; }
 .pur-totals-row b { color: var(--pur-text); }
+
+/* Purchase Order input form — two-column header layout, order summary box */
+.pur-modal-box.pur-po-box { width: 1180px; }
+.pur-po-grid-2 { display: grid; grid-template-columns: 1.25fr 1fr; gap: 10px; align-items: start; }
+.pur-po-number { font-weight: 700; color: var(--pur-primary); }
+.pur-po-fx { font-weight: 700; color: var(--pur-primary); }
+.pur-po-code { font-weight: 600; color: var(--pur-primary); white-space: nowrap; }
+.pur-po-line-total { font-weight: 700; color: var(--pur-primary); }
+
+.pur-po-bottom-grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 10px; align-items: start; }
+
+.pur-sum-box { background: var(--pur-primary-light); border: 1px solid var(--pur-primary-border); border-radius: 5px; padding: 9px 12px; }
+.pur-sum-row { display: flex; justify-content: space-between; padding: 3px 0; font-size: 10.5px; }
+.pur-sum-row span:last-child { font-weight: 600; }
+.pur-sum-row.pur-total { border-top: 1px solid #93c5fd; margin-top: 5px; padding-top: 6px; font-size: 12.5px; }
+.pur-sum-row.pur-total span { font-weight: 700; color: var(--pur-primary); }
+
+@media (max-width: 900px) {
+    .pur-po-grid-2, .pur-po-bottom-grid { grid-template-columns: 1fr; }
+}
+@container (max-width: 900px) {
+    .pur-po-grid-2, .pur-po-bottom-grid { grid-template-columns: 1fr; }
+}
 
 @media (max-width: 900px) {
     .pur-grid-2, .pur-grid-3, .pur-grid-4, .pur-filter-row { grid-template-columns: 1fr; }

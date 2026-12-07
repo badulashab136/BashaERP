@@ -13,6 +13,7 @@ interface Line {
   unit: string;
   qty: number;
   rate: number;
+  discPct?: number;
   vatPct: number;
   receivedQty?: number;
 }
@@ -28,6 +29,13 @@ interface DocRow {
   supplier_name: string;
   supplier_vat: string | null;
   supplier_cr: string | null;
+  supplier_group: string | null;
+  supplier_phone: string | null;
+  supplier_email: string | null;
+  supplier_address: string | null;
+  buyer: string | null;
+  fx_rate: number;
+  discount_total: number;
   doc_date: string;
   due_date: string | null;
   warehouse: string;
@@ -81,9 +89,11 @@ function computeTotals(lines: Line[]): { subtotal: number; vat_total: number; gr
   let subtotal = 0;
   let vat = 0;
   lines.forEach((l) => {
-    const amt = (Number(l.qty) || 0) * (Number(l.rate) || 0);
-    subtotal += amt;
-    vat += amt * ((Number(l.vatPct) || 0) / 100);
+    const gross = (Number(l.qty) || 0) * (Number(l.rate) || 0);
+    const discAmt = gross * ((Number(l.discPct) || 0) / 100);
+    const taxable = gross - discAmt;
+    subtotal += taxable;
+    vat += taxable * ((Number(l.vatPct) || 0) / 100);
   });
   return { subtotal, vat_total: vat, grand_total: subtotal + vat };
 }
@@ -112,6 +122,13 @@ function rowToDoc(r: Record<string, unknown>): DocRow {
     supplier_name: (r.supplier_name as string) || '',
     supplier_vat: (r.supplier_vat as string) || null,
     supplier_cr: (r.supplier_cr as string) || null,
+    supplier_group: (r.supplier_group as string) || null,
+    supplier_phone: (r.supplier_phone as string) || null,
+    supplier_email: (r.supplier_email as string) || null,
+    supplier_address: (r.supplier_address as string) || null,
+    buyer: (r.buyer as string) || null,
+    fx_rate: Number(r.fx_rate) || 1,
+    discount_total: Number(r.discount_total) || 0,
     doc_date: (r.doc_date as string) || todayStr(),
     due_date: (r.due_date as string) || null,
     warehouse: (r.warehouse as string) || 'Main Warehouse',
@@ -153,17 +170,31 @@ function StatusBadge({ status }: { status: string }) {
 
 /* ───────────────────────── Purchase Order Tab ───────────────────────── */
 
+type SupplierGroup = 'Local SAR' | 'Import USD' | 'Unpriced RFQ';
+
 interface POFormState {
   id: string;
   docNumber: string;
   status: string;
   supplierId: string;
+  supplierGroup: SupplierGroup;
+  vatNo: string;
+  phone: string;
+  email: string;
+  address: string;
   date: string;
+  expectedDate: string;
+  buyer: string;
   warehouse: string;
   currency: string;
   paymentTerms: string;
+  fxRate: number;
   notes: string;
   lines: Line[];
+}
+
+function blankLine(vatPct: number): Line {
+  return { itemId: '', code: '', nameEn: '', unit: '', qty: 1, rate: 0, discPct: 0, vatPct };
 }
 
 function blankPOForm(docNumber: string, warehouses: string[]): POFormState {
@@ -172,13 +203,46 @@ function blankPOForm(docNumber: string, warehouses: string[]): POFormState {
     docNumber,
     status: 'Draft',
     supplierId: '',
+    supplierGroup: 'Local SAR',
+    vatNo: '',
+    phone: '',
+    email: '',
+    address: '',
     date: todayStr(),
+    expectedDate: '',
+    buyer: '',
     warehouse: warehouses[0] || 'Main Warehouse',
     currency: 'SAR',
     paymentTerms: 'Net 30 Days',
+    fxRate: 3.75,
     notes: '',
-    lines: [{ itemId: '', code: '', nameEn: '', unit: '', qty: 1, rate: 0, vatPct: 15 }],
+    lines: [blankLine(15)],
   };
+}
+
+function poTotals(lines: Line[], supplierGroup: SupplierGroup, fxRate: number): { subtotal: number; discount: number; taxable: number; vat: number; grand: number } {
+  const isRfq = supplierGroup === 'Unpriced RFQ';
+  const fx = supplierGroup === 'Import USD' ? Number(fxRate) || 1 : 1;
+  let subtotal = 0;
+  let discount = 0;
+  let taxable = 0;
+  let vat = 0;
+  if (!isRfq) {
+    lines.forEach((l) => {
+      const qty = Number(l.qty) || 0;
+      const price = (Number(l.rate) || 0) * fx;
+      const discPct = Number(l.discPct) || 0;
+      const vatPct = Number(l.vatPct) || 0;
+      const gross = qty * price;
+      const discAmt = gross * (discPct / 100);
+      const lineTaxable = gross - discAmt;
+      subtotal += gross;
+      discount += discAmt;
+      taxable += lineTaxable;
+      vat += lineTaxable * (vatPct / 100);
+    });
+  }
+  return { subtotal, discount, taxable, vat, grand: taxable + vat };
 }
 
 interface POTabProps {
@@ -216,17 +280,26 @@ function POTab({ companyId, docs, suppliers, stockItems, warehouses, creditorGro
   }
 
   function openExisting(d: DocRow) {
+    const group = (d.supplier_group as SupplierGroup) || (d.currency === 'USD' ? 'Import USD' : 'Local SAR');
     setForm({
       id: d.id,
       docNumber: d.doc_number,
       status: d.status,
       supplierId: d.supplier_id || '',
+      supplierGroup: group,
+      vatNo: d.supplier_vat || '',
+      phone: d.supplier_phone || '',
+      email: d.supplier_email || '',
+      address: d.supplier_address || '',
       date: d.doc_date,
+      expectedDate: d.due_date || '',
+      buyer: d.buyer || '',
       warehouse: d.warehouse,
       currency: d.currency,
       paymentTerms: d.payment_terms || '',
+      fxRate: d.fx_rate || 3.75,
       notes: d.notes || '',
-      lines: d.lines.length ? d.lines : [{ itemId: '', code: '', nameEn: '', unit: '', qty: 1, rate: 0, vatPct: 15 }],
+      lines: d.lines.length ? d.lines : [blankLine(group === 'Local SAR' ? 15 : 0)],
     });
     setModalOpen(true);
   }
@@ -245,7 +318,26 @@ function POTab({ companyId, docs, suppliers, stockItems, warehouses, creditorGro
   }
 
   function addLine() {
-    setForm((f) => ({ ...f, lines: [...f.lines, { itemId: '', code: '', nameEn: '', unit: '', qty: 1, rate: 0, vatPct: 15 }] }));
+    setForm((f) => ({ ...f, lines: [...f.lines, blankLine(f.supplierGroup === 'Local SAR' ? 15 : 0)] }));
+  }
+
+  function onSupplierGroupChange(group: SupplierGroup) {
+    setForm((f) => ({
+      ...f,
+      supplierGroup: group,
+      currency: group === 'Import USD' ? 'USD' : 'SAR',
+      lines:
+        group === 'Unpriced RFQ'
+          ? f.lines.map((l) => ({ ...l, rate: 0, discPct: 0, vatPct: 0 }))
+          : group === 'Import USD'
+          ? f.lines.map((l) => ({ ...l, vatPct: 0 }))
+          : f.lines.map((l) => ({ ...l, vatPct: l.vatPct || 15 })),
+    }));
+  }
+
+  function pickSupplier(id: string) {
+    const s = suppliers.find((x) => x.id === id);
+    setForm((f) => ({ ...f, supplierId: id, vatNo: s?.vatNo || f.vatNo }));
   }
 
   function removeLine(idx: number) {
@@ -362,7 +454,9 @@ function POTab({ companyId, docs, suppliers, stockItems, warehouses, creditorGro
   }
 
   const editable = form.status === 'Draft';
-  const totals = computeTotals(form.lines);
+  const totals = poTotals(form.lines, form.supplierGroup, form.fxRate);
+  const isRfq = form.supplierGroup === 'Unpriced RFQ';
+  const isImport = form.supplierGroup === 'Import USD';
 
   async function save(nextStatus?: string) {
     if (!supabase) return;
@@ -377,7 +471,7 @@ function POTab({ companyId, docs, suppliers, stockItems, warehouses, creditorGro
       return;
     }
     setSaving(true);
-    const t = computeTotals(validLines);
+    const t = poTotals(validLines, form.supplierGroup, form.fxRate);
     const payload = {
       company_id: companyId,
       doc_type: 'purchase_order' as DocType,
@@ -385,17 +479,25 @@ function POTab({ companyId, docs, suppliers, stockItems, warehouses, creditorGro
       status: nextStatus || form.status,
       supplier_id: supplier.id,
       supplier_name: supplier.nameEn,
-      supplier_vat: supplier.vatNo || null,
+      supplier_vat: form.vatNo || supplier.vatNo || null,
       supplier_cr: supplier.crNo || null,
+      supplier_group: form.supplierGroup,
+      supplier_phone: form.phone || null,
+      supplier_email: form.email || null,
+      supplier_address: form.address || null,
+      buyer: form.buyer || null,
+      fx_rate: isImport ? form.fxRate : 1,
       doc_date: form.date,
+      due_date: form.expectedDate || null,
       warehouse: form.warehouse,
       currency: form.currency,
       payment_terms: form.paymentTerms || null,
       notes: form.notes || null,
       lines: validLines,
       subtotal: t.subtotal,
-      vat_total: t.vat_total,
-      grand_total: t.grand_total,
+      discount_total: t.discount,
+      vat_total: t.vat,
+      grand_total: t.grand,
     };
     if (form.id) {
       await supabase.from('purchase_documents').update(payload).eq('id', form.id);
@@ -479,79 +581,166 @@ function POTab({ companyId, docs, suppliers, stockItems, warehouses, creditorGro
 
       {modalOpen && (
         <div className="pur-modal-bg" onClick={(e) => e.target === e.currentTarget && closeModal()}>
-          <div className="pur-modal-box">
+          <div className="pur-modal-box pur-po-box">
             <div className="pur-modal-head">
-              <span>{form.id ? `Purchase Order · ${form.docNumber}` : 'New Purchase Order'}</span>
+              <span>
+                Purchase Order Input Form <span className="pur-ar">نموذج إدخال أمر الشراء</span>
+                {form.id ? ` · ${form.docNumber}` : ''}
+              </span>
               <button type="button" className="pur-modal-close" onClick={closeModal}>✕</button>
             </div>
             <div className="pur-modal-body">
-              <div className="pur-grid-4">
-                <div className="pur-f-grp">
-                  <label className="pur-f-lbl">PO Number</label>
-                  <input className="pur-u-in" value={form.docNumber} disabled />
+              <div className="pur-po-grid-2">
+                {/* 1. Supplier Details */}
+                <div className="pur-sec-box">
+                  <div className="pur-sec-head">
+                    <span>1. Supplier Details (Sundry Creditors)</span>
+                    <span className="pur-ar">بيانات المورد</span>
+                  </div>
+                  <div className="pur-sec-body">
+                    <div className="pur-grid-2">
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>Supplier Name *</span><span className="pur-ar">اسم المورد</span></label>
+                        <ManagedDropdown
+                          value={form.supplierId}
+                          options={suppliers.map((s) => ({ id: s.id, label: s.nameEn, sublabel: s.code }))}
+                          placeholder="Select supplier…"
+                          onChange={pickSupplier}
+                          onAddNew={editable ? openSupplierQuickNew : undefined}
+                          addLabel="+ Add New Supplier"
+                          onEdit={editable ? openSupplierQuickEdit : undefined}
+                          onDelete={editable ? deleteSupplierQuick : undefined}
+                          disabled={!editable}
+                          underlineClass="pur-u-in"
+                        />
+                      </div>
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>Supplier Group / Type</span><span className="pur-ar">تصنيف المورد</span></label>
+                        <select
+                          className="pur-u-sel"
+                          value={form.supplierGroup}
+                          disabled={!editable}
+                          onChange={(e) => onSupplierGroupChange(e.target.value as SupplierGroup)}
+                        >
+                          <option value="Local SAR">Local Supplier (SAR + VAT)</option>
+                          <option value="Import USD">Import Supplier (USD → SAR FX)</option>
+                          <option value="Unpriced RFQ">Unpriced PO / RFQ (TBD)</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div className="pur-grid-3">
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>VAT No. (15-Digit)</span><span className="pur-ar">الرقم الضريبي</span></label>
+                        <input className="pur-u-in" maxLength={15} value={form.vatNo} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, vatNo: e.target.value }))} />
+                      </div>
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>Contact Phone</span><span className="pur-ar">الهاتف</span></label>
+                        <input className="pur-u-in" value={form.phone} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} />
+                      </div>
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>Email</span><span className="pur-ar">البريد</span></label>
+                        <input type="email" className="pur-u-in" value={form.email} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} />
+                      </div>
+                    </div>
+                    <div className="pur-f-grp">
+                      <label className="pur-f-lbl"><span>Supplier / Delivery Address</span><span className="pur-ar">العنوان</span></label>
+                      <input className="pur-u-in" value={form.address} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))} />
+                    </div>
+                  </div>
                 </div>
-                <div className="pur-f-grp">
-                  <label className="pur-f-lbl">Supplier</label>
-                  <ManagedDropdown
-                    value={form.supplierId}
-                    options={suppliers.map((s) => ({ id: s.id, label: s.nameEn, sublabel: s.code }))}
-                    placeholder="Select supplier…"
-                    onChange={(id) => setForm((f) => ({ ...f, supplierId: id }))}
-                    onAddNew={editable ? openSupplierQuickNew : undefined}
-                    addLabel="+ Add New Supplier"
-                    onEdit={editable ? openSupplierQuickEdit : undefined}
-                    onDelete={editable ? deleteSupplierQuick : undefined}
-                    disabled={!editable}
-                    underlineClass="pur-u-in"
-                  />
-                </div>
-                <div className="pur-f-grp">
-                  <label className="pur-f-lbl">Date</label>
-                  <input type="date" className="pur-u-in" value={form.date} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))} />
-                </div>
-                <div className="pur-f-grp">
-                  <label className="pur-f-lbl">Status</label>
-                  <input className="pur-u-in" value={form.status} disabled />
-                </div>
-                <div className="pur-f-grp">
-                  <label className="pur-f-lbl">Warehouse</label>
-                  <input className="pur-u-in" list="pur-warehouses" value={form.warehouse} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, warehouse: e.target.value }))} />
-                  <datalist id="pur-warehouses">
-                    {warehouses.map((w) => <option key={w} value={w} />)}
-                  </datalist>
-                </div>
-                <div className="pur-f-grp">
-                  <label className="pur-f-lbl">Currency</label>
-                  <select className="pur-u-sel" value={form.currency} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, currency: e.target.value }))}>
-                    <option value="SAR">SAR</option>
-                    <option value="USD">USD</option>
-                  </select>
-                </div>
-                <div className="pur-f-grp">
-                  <label className="pur-f-lbl">Payment Terms</label>
-                  <input className="pur-u-in" value={form.paymentTerms} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, paymentTerms: e.target.value }))} />
+
+                {/* 2. PO Header, Currency & Delivery Terms */}
+                <div className="pur-sec-box">
+                  <div className="pur-sec-head">
+                    <span>2. PO Header, Currency &amp; Delivery Terms</span>
+                    <span className="pur-ar">بيانات الأمر والشروط</span>
+                  </div>
+                  <div className="pur-sec-body">
+                    <div className="pur-grid-3">
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>PO Number *</span><span className="pur-ar">رقم الأمر</span></label>
+                        <input className="pur-u-in pur-po-number" value={form.docNumber} disabled />
+                      </div>
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>PO Date *</span><span className="pur-ar">تاريخ الأمر</span></label>
+                        <input type="date" className="pur-u-in" value={form.date} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))} />
+                      </div>
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>Expected Date</span><span className="pur-ar">التاريخ المتوقع</span></label>
+                        <input type="date" className="pur-u-in" value={form.expectedDate} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, expectedDate: e.target.value }))} />
+                      </div>
+                    </div>
+                    <div className="pur-grid-3">
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>Buyer / Employee</span><span className="pur-ar">المشتري</span></label>
+                        <input className="pur-u-in" value={form.buyer} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, buyer: e.target.value }))} />
+                      </div>
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>Ship To / Godown</span><span className="pur-ar">المستودع</span></label>
+                        <input className="pur-u-in" list="pur-warehouses" value={form.warehouse} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, warehouse: e.target.value }))} />
+                        <datalist id="pur-warehouses">
+                          {warehouses.map((w) => <option key={w} value={w} />)}
+                        </datalist>
+                      </div>
+                      <div className="pur-f-grp">
+                        <label className="pur-f-lbl"><span>Payment Terms</span><span className="pur-ar">شروط الدفع</span></label>
+                        <input className="pur-u-in" value={form.paymentTerms} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, paymentTerms: e.target.value }))} />
+                      </div>
+                    </div>
+                    {isImport && (
+                      <div className="pur-grid-2">
+                        <div className="pur-f-grp">
+                          <label className="pur-f-lbl"><span>PO Currency</span><span className="pur-ar">العملة</span></label>
+                          <input className="pur-u-in pur-po-fx" value={form.currency} disabled />
+                        </div>
+                        <div className="pur-f-grp">
+                          <label className="pur-f-lbl"><span>FX Rate (1 USD = SAR)</span><span className="pur-ar">سعر الصرف</span></label>
+                          <input type="number" className="pur-u-in pur-po-fx" step="0.0001" value={form.fxRate} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, fxRate: Number(e.target.value) || 0 }))} />
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
 
+              {/* 3. Line Items */}
               <div className="pur-sec-box">
-                <div className="pur-sec-head"><span>Line Items</span></div>
-                <div className="pur-sec-body">
-                  <div className="pur-lines-table-wrap">
-                    <table className="pur-lines-table">
-                      <thead>
-                        <tr>
-                          <th>Item</th>
-                          <th>Unit</th>
-                          <th>Qty</th>
-                          <th>Rate</th>
-                          <th>VAT %</th>
-                          <th>Amount</th>
-                          {editable && <th></th>}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {form.lines.map((l, idx) => (
+                <div className="pur-sec-head">
+                  <span>3. Purchase Order Line Items</span>
+                  {editable && (
+                    <button type="button" className="pur-btn pur-primary pur-xs" onClick={addLine}>+ Add Item Row</button>
+                  )}
+                </div>
+                <div className="pur-lines-table-wrap">
+                  <table className="pur-lines-table">
+                    <thead>
+                      <tr>
+                        <th>#</th>
+                        <th>Code / SKU</th>
+                        <th>Item Description</th>
+                        <th>Unit</th>
+                        <th>Qty</th>
+                        <th>Price</th>
+                        <th>Disc%</th>
+                        <th>Taxable</th>
+                        <th>VAT%</th>
+                        <th>VAT Amt</th>
+                        <th>Line Total</th>
+                        {editable && <th></th>}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {form.lines.map((l, idx) => {
+                        const fx = isImport ? Number(form.fxRate) || 1 : 1;
+                        const price = (Number(l.rate) || 0) * fx;
+                        const gross = (Number(l.qty) || 0) * price;
+                        const discAmt = gross * ((Number(l.discPct) || 0) / 100);
+                        const lineTaxable = gross - discAmt;
+                        const vatAmt = isRfq ? 0 : lineTaxable * ((Number(l.vatPct) || 0) / 100);
+                        return (
                           <tr key={idx}>
+                            <td className="pur-text-center">{idx + 1}</td>
+                            <td className="pur-po-code">{l.code || '—'}</td>
                             <td>
                               <ManagedDropdown
                                 value={l.itemId}
@@ -566,43 +755,57 @@ function POTab({ companyId, docs, suppliers, stockItems, warehouses, creditorGro
                                 underlineClass="pur-u-in"
                               />
                             </td>
-                            <td>{l.unit}</td>
+                            <td className="pur-text-center">{l.unit}</td>
                             <td>
                               <input type="number" className="pur-u-in" min={0} step="0.01" value={l.qty} disabled={!editable} onChange={(e) => updateLine(idx, { qty: Number(e.target.value) })} />
                             </td>
                             <td>
-                              <input type="number" className="pur-u-in" min={0} step="0.01" value={l.rate} disabled={!editable} onChange={(e) => updateLine(idx, { rate: Number(e.target.value) })} />
+                              <input type="number" className="pur-u-in" min={0} step="0.01" value={l.rate} disabled={!editable || isRfq} onChange={(e) => updateLine(idx, { rate: Number(e.target.value) })} />
                             </td>
                             <td>
-                              <input type="number" className="pur-u-in" min={0} step="0.01" value={l.vatPct} disabled={!editable} onChange={(e) => updateLine(idx, { vatPct: Number(e.target.value) })} />
+                              <input type="number" className="pur-u-in" min={0} step="0.5" value={l.discPct ?? 0} disabled={!editable || isRfq} onChange={(e) => updateLine(idx, { discPct: Number(e.target.value) })} />
                             </td>
-                            <td>{fmt(l.qty * l.rate)}</td>
+                            <td className="pur-text-right">{isRfq ? 'TBD' : fmt(lineTaxable)}</td>
+                            <td>
+                              <input type="number" className="pur-u-in" min={0} step="1" value={l.vatPct} disabled={!editable || isRfq} onChange={(e) => updateLine(idx, { vatPct: Number(e.target.value) })} />
+                            </td>
+                            <td className="pur-text-right">{isRfq ? 'TBD' : fmt(vatAmt)}</td>
+                            <td className="pur-text-right pur-po-line-total">{isRfq ? 'TBD' : fmt(lineTaxable + vatAmt)}</td>
                             {editable && (
-                              <td>
+                              <td className="pur-text-center">
                                 <button type="button" className="pur-line-del" onClick={() => removeLine(idx)}><i className="fa-solid fa-xmark" /></button>
                               </td>
                             )}
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  {editable && (
-                    <button type="button" className="pur-btn pur-xs" onClick={addLine} style={{ alignSelf: 'flex-start' }}>
-                      + Add Line
-                    </button>
-                  )}
-                  <div className="pur-totals-row">
-                    <span>Subtotal: <b>{fmt(totals.subtotal)}</b></span>
-                    <span>VAT: <b>{fmt(totals.vat_total)}</b></span>
-                    <span>Grand Total: <b>{fmt(totals.grand_total)}</b></span>
-                  </div>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
               </div>
 
-              <div className="pur-f-grp">
-                <label className="pur-f-lbl">Notes</label>
-                <textarea className="pur-u-ta" rows={2} value={form.notes} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))} />
+              {/* 4. Notes & Order Summary */}
+              <div className="pur-po-bottom-grid">
+                <div className="pur-sec-box">
+                  <div className="pur-sec-head">
+                    <span>4. Delivery Notes &amp; Instructions</span>
+                    <span className="pur-ar">ملاحظات وتعليمات التسليم</span>
+                  </div>
+                  <div className="pur-sec-body">
+                    <div className="pur-f-grp">
+                      <label className="pur-f-lbl"><span>Remarks / Special Instructions</span><span className="pur-ar">ملاحظات</span></label>
+                      <textarea className="pur-u-ta" rows={3} value={form.notes} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))} />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="pur-sum-box">
+                  <div className="pur-sum-row"><span>Subtotal:</span><span>{isRfq ? 'TBD' : `${form.currency} ${fmt(totals.subtotal)}`}</span></div>
+                  <div className="pur-sum-row"><span>Discount:</span><span>{isRfq ? 'TBD' : `${form.currency} ${fmt(totals.discount)}`}</span></div>
+                  <div className="pur-sum-row"><span>Taxable Amount:</span><span>{isRfq ? 'TBD' : `${form.currency} ${fmt(totals.taxable)}`}</span></div>
+                  <div className="pur-sum-row"><span>VAT:</span><span>{isRfq ? 'TBD' : `${form.currency} ${fmt(totals.vat)}`}</span></div>
+                  <div className="pur-sum-row pur-total"><span>PO Total:</span><span>{isRfq ? 'TBD' : `${form.currency} ${fmt(totals.grand)}`}</span></div>
+                </div>
               </div>
             </div>
             <div className="pur-modal-foot">
