@@ -184,6 +184,8 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
+    flex: 1;
+    min-height: 0;
 }
 
 .bm-sec-box {
@@ -191,6 +193,23 @@
     border: 1px solid var(--bm-border);
     border-radius: 5px;
     overflow: hidden;
+}
+
+/* Directory box (Ledger/Stock Master): grows to fill the workspace instead
+   of sizing to its own short content, so the card doesn't leave a big
+   blank gap below a small table — the table itself scrolls only if its
+   rows genuinely exceed the available room. */
+.bm-dir-box {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.bm-dir-table-wrap {
+    flex: 1;
+    overflow-y: auto;
+    min-height: 120px;
 }
 
 .bm-sec-head {

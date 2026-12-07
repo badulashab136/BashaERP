@@ -413,7 +413,7 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
 
   return (
     <>
-      <div className="bm-sec-box">
+      <div className="bm-sec-box bm-dir-box">
         <div className="bm-sec-head">
           <span>Ledger Directory ({filteredLedgers.length} Accounts)</span>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -446,7 +446,7 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
             </select>
           </div>
         </div>
-        <div style={{ maxHeight: 150, overflowY: 'auto' }}>
+        <div className="bm-dir-table-wrap">
           <table className="bm-l-table">
             <thead>
               <tr>
@@ -1206,7 +1206,7 @@ function StockMasterTab({ companyId }: StockMasterTabProps) {
 
   return (
     <>
-      <div className="bm-sec-box">
+      <div className="bm-sec-box bm-dir-box">
         <div className="bm-sec-head">
           <span>Stock Item Master Directory ({filteredItems.length} Items)</span>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -1238,7 +1238,7 @@ function StockMasterTab({ companyId }: StockMasterTabProps) {
             </select>
           </div>
         </div>
-        <div style={{ maxHeight: 155, overflowY: 'auto' }}>
+        <div className="bm-dir-table-wrap">
           <table className="bm-l-table">
             <thead>
               <tr>
