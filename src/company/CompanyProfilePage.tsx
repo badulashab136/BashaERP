@@ -724,8 +724,23 @@ export default function CompanyProfilePage() {
   function handleLogoUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    const url = URL.createObjectURL(file);
-    setLogoUrl(url);
+    // Bug fix: this used to call URL.createObjectURL(file) and save that
+    // blob: URL as the logo — a blob URL only exists in this one browser tab's
+    // memory for this page load, so it's already dead by the time the page is
+    // reloaded (or opened elsewhere), which is why the logo always showed as a
+    // broken image. Read the file into a persisted base64 data URL instead, so
+    // what gets saved actually still works later.
+    if (file.size > 2 * 1024 * 1024) {
+      showToast('Logo is larger than 2MB — please use a smaller image');
+      e.target.value = '';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') setLogoUrl(reader.result);
+    };
+    reader.onerror = () => showToast('Could not read that image file');
+    reader.readAsDataURL(file);
     e.target.value = '';
   }
 
