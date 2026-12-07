@@ -51,6 +51,13 @@ interface PurchaseOrder {
   deliveryAddress: string;
   shippingTerms: string;
   currency: string;
+  /** USD→SAR (or <currency>→SAR) rate entered once the supplier confirms the
+   * order; 0 means not yet set. Used to show a SAR-equivalent total and to
+   * carry a SAR value through to the Purchase Invoice for the same order. */
+  exchangeRate: number;
+  /** Expected delivery date the supplier confirms alongside price — stored in
+   * the shared table's existing (till now unused) expected_arrival_date column. */
+  eta: string;
   reference: string;
 
   lines: POLine[];
@@ -264,7 +271,7 @@ function blankPO(list: PurchaseOrder[]): PurchaseOrder {
     warehouseId: '',
     buyerName: '',
     deliveryDate: '', deliveryAddress: '', shippingTerms: '',
-    currency: 'SAR', reference: '',
+    currency: 'SAR', exchangeRate: 0, eta: '', reference: '',
     lines: [blankLine()],
     notes: '',
     approverName: loadDefaultPOApprover(),
@@ -301,12 +308,13 @@ function poToRow(po: PurchaseOrder, companyId: string): PurchaseDocRow & { compa
     delivery_address: po.deliveryAddress || null,
     shipping_terms: po.shippingTerms || null,
     currency: po.currency || null,
+    exchange_rate: po.exchangeRate || null,
     reference: po.reference || null,
     supplier_invoice_no: null,
     supplier_invoice_date: null,
     order_confirmation_date: null, order_confirmation_ref: null,
     loading_date: null, shipped_date: null, carrier: null, tracking_no: null,
-    expected_arrival_date: null, actual_arrival_date: null,
+    expected_arrival_date: po.eta || null, actual_arrival_date: null,
     lines: po.lines,
     notes: po.notes || null,
     approver_name: po.approverName || null,
@@ -338,6 +346,8 @@ function rowToPo(r: PurchaseDocRow): PurchaseOrder {
     deliveryAddress: r.delivery_address || '',
     shippingTerms: r.shipping_terms || '',
     currency: r.currency || 'SAR',
+    exchangeRate: r.exchange_rate ?? 0,
+    eta: r.expected_arrival_date || '',
     reference: r.reference || '',
     lines: (r.lines as unknown as POLine[]) || [],
     notes: r.notes || '',
@@ -760,6 +770,10 @@ export default function PurchaseOrderPage() {
                       supplierPhone: c.phone,
                       supplierEmail: c.email,
                       paymentTerms: match.priceList || f.paymentTerms,
+                      // An Import supplier is usually quoted in USD; a Local one in SAR.
+                      // This only sets the default — switch it back manually if a given
+                      // Import supplier happens to quote in SAR, or vice versa.
+                      currency: foreign ? 'USD' : 'SAR',
                       // A foreign supplier charges no KSA VAT — re-zero any lines already on the PO;
                       // switching back to a local supplier restores each line's own item VAT rate.
                       lines: f.lines.map(l => ({
@@ -863,6 +877,28 @@ export default function PurchaseOrderPage() {
                 <input className="line-input" value={form.paymentTerms} disabled placeholder="— set on Supplier Master —" />
               </div>
             </div>
+            <div className="po-inline-row">
+              <label className="po-inline-label">Currency</label>
+              <div className="po-inline-value">
+                <Dropdown options={['SAR', 'USD']} value={form.currency} onChange={v => setForm(f => ({ ...f, currency: v }))} />
+              </div>
+            </div>
+            {form.currency !== 'SAR' && (
+              <div className="po-inline-row">
+                <label className="po-inline-label">Exchange rate <span className="po-inline-hint">({form.currency} → SAR)</span></label>
+                <div className="po-inline-value">
+                  <input className="line-input" type="number" min="0" step="0.0001" placeholder="e.g. 3.75"
+                    value={form.exchangeRate === 0 ? '' : form.exchangeRate}
+                    onChange={e => setForm(f => ({ ...f, exchangeRate: e.target.value === '' ? 0 : parseFloat(e.target.value) || 0 }))} />
+                </div>
+              </div>
+            )}
+            <div className="po-inline-row">
+              <label className="po-inline-label">Expected delivery (ETA)</label>
+              <div className="po-inline-value">
+                <input className="line-input" type="date" value={form.eta} onChange={e => setForm(f => ({ ...f, eta: e.target.value }))} />
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -958,6 +994,12 @@ export default function PurchaseOrderPage() {
             <div className="po-totals-row"><span>Taxable amount</span><span>{money(totals.taxable)}</span></div>
             <div className="po-totals-row"><span>Total VAT</span><span>{money(totals.vat)}</span></div>
             <div className="po-totals-row po-totals-grand"><span>Grand total</span><span>{form.currency} {money(totals.total)}</span></div>
+            {form.currency !== 'SAR' && (
+              <div className="po-totals-row po-totals-sar">
+                <span>≈ SAR equivalent</span>
+                <span>{form.exchangeRate > 0 ? `SAR ${money(totals.total * form.exchangeRate)}` : '— enter exchange rate —'}</span>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -1096,6 +1138,12 @@ export default function PurchaseOrderPage() {
             <div className="poprint-info-row"><span className="poprint-label">Ship To:</span><span className="poprint-value">{warehouseLabel(form.warehouseId)}</span></div>
             <div className="poprint-info-row"><span className="poprint-label">Payment Terms:</span><span className="poprint-value">{form.paymentTerms || '—'}</span></div>
             <div className="poprint-info-row"><span className="poprint-label">Currency:</span><span className="poprint-value">{form.currency}</span></div>
+            {form.currency !== 'SAR' && form.exchangeRate > 0 && (
+              <div className="poprint-info-row"><span className="poprint-label">Exchange Rate:</span><span className="poprint-value">1 {form.currency} = SAR {form.exchangeRate}</span></div>
+            )}
+            {form.eta && (
+              <div className="poprint-info-row"><span className="poprint-label">Expected Delivery (ETA):</span><span className="poprint-value">{form.eta}</span></div>
+            )}
           </div>
         </div>
       </div>
@@ -1157,6 +1205,9 @@ export default function PurchaseOrderPage() {
             <div className="poprint-summary-row"><span>Taxable Amount:</span><span>{form.currency} {money(totals.taxable)}</span></div>
             <div className="poprint-summary-row"><span>VAT:</span><span>{form.currency} {money(totals.vat)}</span></div>
             <div className="poprint-summary-row poprint-total"><span>PO Total:</span><span>{form.currency} {money(totals.total)}</span></div>
+            {form.currency !== 'SAR' && form.exchangeRate > 0 && (
+              <div className="poprint-summary-row"><span>≈ SAR Equivalent:</span><span>SAR {money(totals.total * form.exchangeRate)}</span></div>
+            )}
           </div>
         </div>
       </div>

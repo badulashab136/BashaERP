@@ -258,6 +258,16 @@
   font-weight: 600;
   color: #111827;
 }
+.po-totals-sar {
+  font-size: 12px;
+  color: #6b7280;
+  font-style: italic;
+}
+.po-inline-hint {
+  font-weight: 400;
+  color: #9ca3af;
+  font-size: 11px;
+}
 
 /* Two-column card layout (PO info / Delivery, Notes / Summary) */
 .po-two-col {

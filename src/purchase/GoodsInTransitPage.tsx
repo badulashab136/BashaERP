@@ -185,7 +185,7 @@ function gitToRow(git: GoodsInTransit, companyId: string): PurchaseDocRow & { co
     warehouse_id: git.warehouseId || null,
     buyer_name: null,
     received_by: null,
-    delivery_date: null, delivery_address: null, shipping_terms: null, currency: null, reference: null,
+    delivery_date: null, delivery_address: null, shipping_terms: null, currency: null, exchange_rate: null, reference: null,
     supplier_invoice_no: null, supplier_invoice_date: null,
     order_confirmation_date: git.orderConfirmationDate || null,
     order_confirmation_ref: git.orderConfirmationRef || null,

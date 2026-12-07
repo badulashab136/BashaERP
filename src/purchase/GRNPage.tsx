@@ -224,7 +224,7 @@ function grnToRow(grn: GRN, companyId: string): PurchaseDocRow & { company_id: s
     warehouse_id: grn.warehouseId || null,
     buyer_name: null,
     received_by: grn.receivedBy || null,
-    delivery_date: null, delivery_address: null, shipping_terms: null, currency: null, reference: null,
+    delivery_date: null, delivery_address: null, shipping_terms: null, currency: null, exchange_rate: null, reference: null,
     supplier_invoice_no: null, supplier_invoice_date: null,
     order_confirmation_date: null, order_confirmation_ref: null,
     loading_date: null, shipped_date: null, carrier: null, tracking_no: null,

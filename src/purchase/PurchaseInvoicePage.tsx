@@ -20,6 +20,11 @@ interface PILine {
   price: number;
   discPct: number;
   vatPct: number;
+  /** The unit price originally agreed in the source PO's currency (e.g. USD),
+   * frozen at the point this line was pulled in — shown as a reference next
+   * to the SAR price above so it can be checked against the supplier's own
+   * USD invoice. Never used in any total — every total here stays pure SAR. */
+  priceForeign?: number;
 }
 
 type PIStatus = 'Draft' | 'Pending Approval' | 'Approved' | 'Rejected' | 'Paid' | 'Cancelled';
@@ -52,6 +57,12 @@ interface PurchaseInvoice {
   dueDate: string;
   warehouseId: string;
 
+  /** Carried from the source PO when raised that way — purely a reference
+   * for the priceForeign shown per line; every amount in this invoice is
+   * SAR regardless of these. 'SAR'/0 for a Direct Invoice. */
+  currency: string;
+  exchangeRate: number;
+
   lines: PILine[];
   notes: string;
 
@@ -67,6 +78,7 @@ interface PORef {
   supplierName: string; supplierId: string | null; supplierGroup: string; supplierVat: string; supplierCr: string; supplierAddress: string;
   supplierContact: string; supplierPhone: string; supplierEmail: string; paymentTerms: string;
   warehouseId: string;
+  currency: string; exchangeRate: number;
   lines: POLineRef[];
 }
 
@@ -238,6 +250,7 @@ function blankInvoice(list: PurchaseInvoice[]): PurchaseInvoice {
     supplierContact: '', supplierPhone: '', supplierEmail: '', paymentTerms,
     invoiceDate, supplierInvoiceNo: '', supplierInvoiceDate: '', dueDate: dueDateFrom(invoiceDate, paymentTerms),
     warehouseId: '',
+    currency: 'SAR', exchangeRate: 0,
     lines: [],
     notes: '',
     approverName: loadDefaultPIApprover(),
@@ -270,7 +283,7 @@ function piToRow(pi: PurchaseInvoice, companyId: string): PurchaseDocRow & { com
     warehouse_id: pi.warehouseId || null,
     buyer_name: null,
     received_by: null,
-    delivery_date: null, delivery_address: null, shipping_terms: null, currency: null, reference: null,
+    delivery_date: null, delivery_address: null, shipping_terms: null, currency: pi.currency || null, exchange_rate: pi.exchangeRate || null, reference: null,
     supplier_invoice_no: pi.supplierInvoiceNo || null,
     supplier_invoice_date: pi.supplierInvoiceDate || null,
     order_confirmation_date: null, order_confirmation_ref: null,
@@ -307,6 +320,8 @@ function rowToPi(r: PurchaseDocRow): PurchaseInvoice {
     supplierInvoiceDate: r.supplier_invoice_date || '',
     dueDate: r.due_date || '',
     warehouseId: r.warehouse_id || '',
+    currency: r.currency || 'SAR',
+    exchangeRate: r.exchange_rate ?? 0,
     lines: (r.lines as unknown as PILine[]) || [],
     notes: r.notes || '',
     approverName: r.approver_name || '',
@@ -314,8 +329,18 @@ function rowToPi(r: PurchaseDocRow): PurchaseInvoice {
   };
 }
 
-function poLineToPI(l: POLineRef): PILine {
-  return { id: lineUid(), itemId: l.itemId, description: l.description, code: l.code, unit: l.unit, qty: l.qty, price: l.price, discPct: l.discPct || 0, vatPct: l.vatPct ?? 0 };
+function poLineToPI(l: POLineRef, poCurrency: string, poExchangeRate: number): PILine {
+  // The PO's price is in poCurrency (e.g. USD) — convert it to a starting SAR
+  // price here so this invoice's totals stay pure SAR like every other one;
+  // the original figure is kept alongside as priceForeign for reference, and
+  // the SAR price can still be adjusted to match what the supplier actually billed.
+  const isForeign = poCurrency !== 'SAR' && poCurrency !== '';
+  const sarPrice = isForeign && poExchangeRate > 0 ? Math.round(l.price * poExchangeRate * 100) / 100 : l.price;
+  return {
+    id: lineUid(), itemId: l.itemId, description: l.description, code: l.code, unit: l.unit, qty: l.qty,
+    price: sarPrice, discPct: l.discPct || 0, vatPct: l.vatPct ?? 0,
+    priceForeign: isForeign ? l.price : undefined,
+  };
 }
 
 /* ─── Line math ─── */
@@ -449,7 +474,8 @@ export default function PurchaseInvoicePage() {
         supplierCr: po.supplierCr, supplierAddress: po.supplierAddress, supplierContact: po.supplierContact,
         supplierPhone: po.supplierPhone, supplierEmail: po.supplierEmail, paymentTerms,
         warehouseId: po.warehouseId || f.warehouseId,
-        lines: po.lines.filter(l => l.description.trim()).map(poLineToPI),
+        currency: po.currency || 'SAR', exchangeRate: po.exchangeRate || 0,
+        lines: po.lines.filter(l => l.description.trim()).map(l => poLineToPI(l, po.currency || 'SAR', po.exchangeRate || 0)),
         dueDate: dueDateFrom(base.invoiceDate, paymentTerms),
       };
     });
@@ -560,7 +586,8 @@ export default function PurchaseInvoicePage() {
         supplierCr: po.supplierCr, supplierAddress: po.supplierAddress, supplierContact: po.supplierContact,
         supplierPhone: po.supplierPhone, supplierEmail: po.supplierEmail, paymentTerms,
         warehouseId: po.warehouseId || f.warehouseId,
-        lines: po.lines.filter(l => l.description.trim()).map(poLineToPI),
+        currency: po.currency || 'SAR', exchangeRate: po.exchangeRate || 0,
+        lines: po.lines.filter(l => l.description.trim()).map(l => poLineToPI(l, po.currency || 'SAR', po.exchangeRate || 0)),
         dueDate: dueDateFrom(f.invoiceDate, paymentTerms),
       };
     });
@@ -900,6 +927,17 @@ export default function PurchaseInvoicePage() {
                 />
               </div>
             </div>
+            {form.currency !== 'SAR' && (
+              <div className="pi-inline-row">
+                <label className="pi-inline-label">Order currency <span className="pi-inline-hint">(from PO — reference only, every amount here is SAR)</span></label>
+                <div className="pi-inline-value" style={{ display: 'flex', gap: 8 }}>
+                  <input className="line-input" value={form.currency} disabled style={{ maxWidth: 80 }} />
+                  <input className="line-input" type="number" min="0" step="0.0001" placeholder="Exchange rate"
+                    value={form.exchangeRate === 0 ? '' : form.exchangeRate}
+                    onChange={e => setForm(f => ({ ...f, exchangeRate: e.target.value === '' ? 0 : parseFloat(e.target.value) || 0 }))} />
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -966,7 +1004,12 @@ export default function PurchaseInvoicePage() {
                   </td>
                   <td className="pi-cell-muted">{l.unit || '—'}</td>
                   <td><input className="pi-mini-input" type="number" min="0" value={l.qty === 0 ? '' : l.qty} onChange={e => setLineField(l.id, 'qty', e.target.value === '' ? 0 : parseFloat(e.target.value) || 0)} /></td>
-                  <td><input className="pi-mini-input" type="number" min="0" step="0.01" value={l.price === 0 ? '' : l.price} onChange={e => setLineField(l.id, 'price', e.target.value === '' ? 0 : parseFloat(e.target.value) || 0)} /></td>
+                  <td>
+                    <input className="pi-mini-input" type="number" min="0" step="0.01" value={l.price === 0 ? '' : l.price} onChange={e => setLineField(l.id, 'price', e.target.value === '' ? 0 : parseFloat(e.target.value) || 0)} />
+                    {typeof l.priceForeign === 'number' && (
+                      <div className="pi-price-foreign-note">≈ {form.currency} {l.priceForeign}</div>
+                    )}
+                  </td>
                   <td><input className="pi-mini-input" type="number" min="0" max="100" step="0.1" value={l.discPct} onChange={e => setLineField(l.id, 'discPct', parseFloat(e.target.value) || 0)} /></td>
                   <td className="pi-cell-strong" style={{ textAlign: 'right' }}>{money(lineTaxable(l))}</td>
                   <td><input className="pi-mini-input" type="number" min="0" max="100" step="0.5" disabled={isImportSupplierSelected} value={!l.itemId ? '' : l.vatPct} onChange={e => setLineField(l.id, 'vatPct', e.target.value === '' ? 0 : parseFloat(e.target.value) || 0)} /></td>
@@ -1001,6 +1044,12 @@ export default function PurchaseInvoicePage() {
             <div className="pi-totals-row"><span>Taxable amount</span><span>{money(totals.taxable)}</span></div>
             <div className="pi-totals-row"><span>Total VAT</span><span>{money(totals.vat)}</span></div>
             <div className="pi-totals-row pi-totals-grand"><span>Grand total</span><span>SAR {money(totals.total)}</span></div>
+            {form.currency !== 'SAR' && form.lines.some(l => typeof l.priceForeign === 'number') && (
+              <div className="pi-totals-row pi-totals-foreign">
+                <span>≈ Original order value ({form.currency})</span>
+                <span>{form.currency} {money(form.lines.reduce((s, l) => s + (l.priceForeign || 0) * (l.qty || 0), 0))}</span>
+              </div>
+            )}
           </div>
         </div>
       </div>

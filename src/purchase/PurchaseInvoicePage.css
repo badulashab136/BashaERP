@@ -279,6 +279,21 @@
   font-weight: 600;
   color: #111827;
 }
+.pi-totals-foreign {
+  font-size: 12px;
+  color: #6b7280;
+  font-style: italic;
+}
+.pi-price-foreign-note {
+  font-size: 10.5px;
+  color: #9ca3af;
+  margin-top: 2px;
+}
+.pi-inline-hint {
+  font-weight: 400;
+  color: #9ca3af;
+  font-size: 11px;
+}
 
 /* Two-column card layout (PO info / Delivery, Notes / Summary) */
 .pi-two-col {

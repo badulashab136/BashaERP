@@ -38,6 +38,7 @@ export interface PurchaseDocRow {
   delivery_address: string | null;
   shipping_terms: string | null;
   currency: string | null;
+  exchange_rate: number | null;
   reference: string | null;
   supplier_invoice_no: string | null;
   supplier_invoice_date: string | null;
