@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase';
+import { ManagedDropdown } from '../components/ManagedDropdown';
 import './purchasing.css';
 
 type DocType = 'purchase_order' | 'goods_in_transit' | 'grn' | 'purchase_invoice';
@@ -186,11 +187,20 @@ interface POTabProps {
   suppliers: SupplierLite[];
   stockItems: StockItemLite[];
   warehouses: string[];
+  creditorGroupId: string;
   reload: () => void;
 }
 
-function POTab({ companyId, docs, suppliers, stockItems, warehouses, reload }: POTabProps) {
+function POTab({ companyId, docs, suppliers, stockItems, warehouses, creditorGroupId, reload }: POTabProps) {
   const [modalOpen, setModalOpen] = useState(false);
+  const [supplierQuickOpen, setSupplierQuickOpen] = useState(false);
+  const [supplierQuickEditId, setSupplierQuickEditId] = useState<string | null>(null);
+  const [supplierQuickForm, setSupplierQuickForm] = useState({ code: '', nameEn: '', vatNo: '', crNo: '' });
+
+  const [itemQuickOpen, setItemQuickOpen] = useState(false);
+  const [itemQuickEditId, setItemQuickEditId] = useState<string | null>(null);
+  const [itemQuickLineIdx, setItemQuickLineIdx] = useState<number | null>(null);
+  const [itemQuickForm, setItemQuickForm] = useState({ code: '', nameEn: '', unit: 'PCS', cost: 0, price: 0 });
   const [form, setForm] = useState<POFormState>(blankPOForm('', warehouses));
   const [search, setSearch] = useState('');
   const [saving, setSaving] = useState(false);
@@ -240,6 +250,115 @@ function POTab({ companyId, docs, suppliers, stockItems, warehouses, reload }: P
 
   function removeLine(idx: number) {
     setForm((f) => ({ ...f, lines: f.lines.filter((_, i) => i !== idx) }));
+  }
+
+  function openSupplierQuickNew() {
+    setSupplierQuickEditId(null);
+    setSupplierQuickForm({ code: `SUP-${Date.now().toString().slice(-6)}`, nameEn: '', vatNo: '', crNo: '' });
+    setSupplierQuickOpen(true);
+  }
+
+  function openSupplierQuickEdit(id: string) {
+    const s = suppliers.find((x) => x.id === id);
+    if (!s) return;
+    setSupplierQuickEditId(id);
+    setSupplierQuickForm({ code: s.code, nameEn: s.nameEn, vatNo: s.vatNo, crNo: s.crNo });
+    setSupplierQuickOpen(true);
+  }
+
+  async function saveSupplierQuick() {
+    if (!supabase) return;
+    const nameEn = supplierQuickForm.nameEn.trim();
+    const code = supplierQuickForm.code.trim();
+    if (!nameEn || !code) {
+      window.alert('Please enter a code and name for the supplier.');
+      return;
+    }
+    const payload = {
+      company_id: companyId,
+      code,
+      name_en: nameEn,
+      vat_no: supplierQuickForm.vatNo || null,
+      cr_no: supplierQuickForm.crNo || null,
+      ...(supplierQuickEditId ? {} : { group_id: creditorGroupId || null, drcr: 'Cr' as const }),
+    };
+    if (supplierQuickEditId) {
+      await supabase.from('ledgers').update(payload).eq('id', supplierQuickEditId);
+    } else {
+      const { data } = await supabase.from('ledgers').insert(payload).select('id').single();
+      if (data) setForm((f) => ({ ...f, supplierId: (data as { id: string }).id }));
+    }
+    setSupplierQuickOpen(false);
+    await reload();
+  }
+
+  async function deleteSupplierQuick(id: string) {
+    if (!supabase) return;
+    if (!window.confirm('Delete this supplier? This cannot be undone.')) return;
+    const { error } = await supabase.from('ledgers').delete().eq('id', id);
+    if (error) {
+      window.alert('Could not delete this supplier — it may still be referenced by a document.');
+      return;
+    }
+    if (form.supplierId === id) setForm((f) => ({ ...f, supplierId: '' }));
+    reload();
+  }
+
+  function openItemQuickNew(lineIdx: number) {
+    setItemQuickEditId(null);
+    setItemQuickLineIdx(lineIdx);
+    setItemQuickForm({ code: `ITM-${Date.now().toString().slice(-6)}`, nameEn: '', unit: 'PCS', cost: 0, price: 0 });
+    setItemQuickOpen(true);
+  }
+
+  function openItemQuickEdit(id: string, lineIdx: number) {
+    const it = stockItems.find((s) => s.id === id);
+    if (!it) return;
+    setItemQuickEditId(id);
+    setItemQuickLineIdx(lineIdx);
+    setItemQuickForm({ code: it.code, nameEn: it.nameEn, unit: it.unit, cost: it.cost, price: it.cost });
+    setItemQuickOpen(true);
+  }
+
+  async function saveItemQuick() {
+    if (!supabase) return;
+    const nameEn = itemQuickForm.nameEn.trim();
+    const code = itemQuickForm.code.trim();
+    if (!nameEn || !code) {
+      window.alert('Please enter a code and name for the item.');
+      return;
+    }
+    const payload = {
+      company_id: companyId,
+      code,
+      name_en: nameEn,
+      unit: itemQuickForm.unit || 'PCS',
+      cost: itemQuickForm.cost,
+      price: itemQuickForm.price,
+    };
+    if (itemQuickEditId) {
+      await supabase.from('stock_items').update(payload).eq('id', itemQuickEditId);
+      if (itemQuickLineIdx !== null) updateLine(itemQuickLineIdx, { code, nameEn, unit: payload.unit });
+    } else {
+      const { data } = await supabase.from('stock_items').insert(payload).select('id').single();
+      if (data && itemQuickLineIdx !== null) {
+        updateLine(itemQuickLineIdx, { itemId: (data as { id: string }).id, code, nameEn, unit: payload.unit, rate: payload.cost });
+      }
+    }
+    setItemQuickOpen(false);
+    await reload();
+  }
+
+  async function deleteItemQuick(id: string) {
+    if (!supabase) return;
+    if (!window.confirm('Delete this stock item? This cannot be undone.')) return;
+    const { error } = await supabase.from('stock_items').delete().eq('id', id);
+    if (error) {
+      window.alert('Could not delete this item — it may still be referenced by a document.');
+      return;
+    }
+    setForm((f) => ({ ...f, lines: f.lines.map((l) => (l.itemId === id ? { ...l, itemId: '', code: '', nameEn: '', unit: '' } : l)) }));
+    reload();
   }
 
   const editable = form.status === 'Draft';
@@ -373,17 +492,18 @@ function POTab({ companyId, docs, suppliers, stockItems, warehouses, reload }: P
                 </div>
                 <div className="pur-f-grp">
                   <label className="pur-f-lbl">Supplier</label>
-                  <select
-                    className="pur-u-sel"
+                  <ManagedDropdown
                     value={form.supplierId}
+                    options={suppliers.map((s) => ({ id: s.id, label: s.nameEn, sublabel: s.code }))}
+                    placeholder="Select supplier…"
+                    onChange={(id) => setForm((f) => ({ ...f, supplierId: id }))}
+                    onAddNew={editable ? openSupplierQuickNew : undefined}
+                    addLabel="+ Add New Supplier"
+                    onEdit={editable ? openSupplierQuickEdit : undefined}
+                    onDelete={editable ? deleteSupplierQuick : undefined}
                     disabled={!editable}
-                    onChange={(e) => setForm((f) => ({ ...f, supplierId: e.target.value }))}
-                  >
-                    <option value="">Select supplier…</option>
-                    {suppliers.map((s) => (
-                      <option key={s.id} value={s.id}>{s.code} · {s.nameEn}</option>
-                    ))}
-                  </select>
+                    underlineClass="pur-u-in"
+                  />
                 </div>
                 <div className="pur-f-grp">
                   <label className="pur-f-lbl">Date</label>
@@ -433,12 +553,18 @@ function POTab({ companyId, docs, suppliers, stockItems, warehouses, reload }: P
                         {form.lines.map((l, idx) => (
                           <tr key={idx}>
                             <td>
-                              <select className="pur-u-sel" value={l.itemId} disabled={!editable} onChange={(e) => pickItem(idx, e.target.value)}>
-                                <option value="">Select item…</option>
-                                {stockItems.map((it) => (
-                                  <option key={it.id} value={it.id}>{it.code} · {it.nameEn}</option>
-                                ))}
-                              </select>
+                              <ManagedDropdown
+                                value={l.itemId}
+                                options={stockItems.map((it) => ({ id: it.id, label: it.nameEn, sublabel: it.code }))}
+                                placeholder="Select item…"
+                                onChange={(id) => pickItem(idx, id)}
+                                onAddNew={editable ? () => openItemQuickNew(idx) : undefined}
+                                addLabel="+ Add New Item"
+                                onEdit={editable ? (id) => openItemQuickEdit(id, idx) : undefined}
+                                onDelete={editable ? deleteItemQuick : undefined}
+                                disabled={!editable}
+                                underlineClass="pur-u-in"
+                              />
                             </td>
                             <td>{l.unit}</td>
                             <td>
@@ -492,6 +618,82 @@ function POTab({ companyId, docs, suppliers, stockItems, warehouses, reload }: P
                     <button type="button" className="pur-btn pur-primary" onClick={() => save('Approved')} disabled={saving}>Approve PO</button>
                   </>
                 )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {supplierQuickOpen && (
+        <div className="pur-modal-bg" style={{ zIndex: 1100 }} onClick={(e) => e.target === e.currentTarget && setSupplierQuickOpen(false)}>
+          <div className="pur-modal-box" style={{ width: 440 }}>
+            <div className="pur-modal-head">
+              <span>{supplierQuickEditId ? 'Edit Supplier' : 'New Supplier'}</span>
+              <button type="button" className="pur-modal-close" onClick={() => setSupplierQuickOpen(false)}>✕</button>
+            </div>
+            <div className="pur-modal-body">
+              <div className="pur-grid-2">
+                <div className="pur-f-grp">
+                  <label className="pur-f-lbl">Code</label>
+                  <input className="pur-u-in" value={supplierQuickForm.code} onChange={(e) => setSupplierQuickForm((f) => ({ ...f, code: e.target.value }))} />
+                </div>
+                <div className="pur-f-grp">
+                  <label className="pur-f-lbl">Name</label>
+                  <input className="pur-u-in" value={supplierQuickForm.nameEn} onChange={(e) => setSupplierQuickForm((f) => ({ ...f, nameEn: e.target.value }))} />
+                </div>
+                <div className="pur-f-grp">
+                  <label className="pur-f-lbl">VAT No</label>
+                  <input className="pur-u-in" value={supplierQuickForm.vatNo} onChange={(e) => setSupplierQuickForm((f) => ({ ...f, vatNo: e.target.value }))} />
+                </div>
+                <div className="pur-f-grp">
+                  <label className="pur-f-lbl">CR No</label>
+                  <input className="pur-u-in" value={supplierQuickForm.crNo} onChange={(e) => setSupplierQuickForm((f) => ({ ...f, crNo: e.target.value }))} />
+                </div>
+              </div>
+            </div>
+            <div className="pur-modal-foot">
+              <span>Full supplier details can be managed in Business Masters</span>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button type="button" className="pur-btn" onClick={() => setSupplierQuickOpen(false)}>Cancel</button>
+                <button type="button" className="pur-btn pur-primary" onClick={saveSupplierQuick}>Save Supplier</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {itemQuickOpen && (
+        <div className="pur-modal-bg" style={{ zIndex: 1100 }} onClick={(e) => e.target === e.currentTarget && setItemQuickOpen(false)}>
+          <div className="pur-modal-box" style={{ width: 440 }}>
+            <div className="pur-modal-head">
+              <span>{itemQuickEditId ? 'Edit Stock Item' : 'New Stock Item'}</span>
+              <button type="button" className="pur-modal-close" onClick={() => setItemQuickOpen(false)}>✕</button>
+            </div>
+            <div className="pur-modal-body">
+              <div className="pur-grid-2">
+                <div className="pur-f-grp">
+                  <label className="pur-f-lbl">Code</label>
+                  <input className="pur-u-in" value={itemQuickForm.code} onChange={(e) => setItemQuickForm((f) => ({ ...f, code: e.target.value }))} />
+                </div>
+                <div className="pur-f-grp">
+                  <label className="pur-f-lbl">Name</label>
+                  <input className="pur-u-in" value={itemQuickForm.nameEn} onChange={(e) => setItemQuickForm((f) => ({ ...f, nameEn: e.target.value }))} />
+                </div>
+                <div className="pur-f-grp">
+                  <label className="pur-f-lbl">Unit</label>
+                  <input className="pur-u-in" value={itemQuickForm.unit} onChange={(e) => setItemQuickForm((f) => ({ ...f, unit: e.target.value }))} />
+                </div>
+                <div className="pur-f-grp">
+                  <label className="pur-f-lbl">Cost</label>
+                  <input type="number" className="pur-u-in" step="0.01" value={itemQuickForm.cost} onChange={(e) => setItemQuickForm((f) => ({ ...f, cost: Number(e.target.value) }))} />
+                </div>
+              </div>
+            </div>
+            <div className="pur-modal-foot">
+              <span>Full item details can be managed in Business Masters</span>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button type="button" className="pur-btn" onClick={() => setItemQuickOpen(false)}>Cancel</button>
+                <button type="button" className="pur-btn pur-primary" onClick={saveItemQuick}>Save Item</button>
               </div>
             </div>
           </div>
@@ -1339,6 +1541,7 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
   const [suppliers, setSuppliers] = useState<SupplierLite[]>([]);
   const [stockItems, setStockItems] = useState<StockItemLite[]>([]);
   const [docs, setDocs] = useState<DocRow[]>([]);
+  const [creditorGroupId, setCreditorGroupId] = useState('');
   const isEmbedded = Boolean(companyId);
 
   async function loadAll() {
@@ -1352,6 +1555,7 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
       supabase.from('purchase_documents').select('*').eq('company_id', companyId).order('created_at', { ascending: false }),
     ]);
     const creditorGroupIds = new Set((groupRows || []).filter((g: { name_en: string }) => g.name_en === 'Sundry Creditors').map((g: { id: string }) => g.id));
+    setCreditorGroupId(Array.from(creditorGroupIds)[0] as string || '');
     let supplierLedgers: SupplierLite[] = [];
     if (creditorGroupIds.size) {
       const { data: ledgerRows } = await supabase
@@ -1418,7 +1622,7 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
           <button type="button" className={`pur-tab-btn${tab === 'grn' ? ' pur-active' : ''}`} onClick={() => setTab('grn')}>Goods Receipt Notes</button>
           <button type="button" className={`pur-tab-btn${tab === 'pinv' ? ' pur-active' : ''}`} onClick={() => setTab('pinv')}>Purchase Invoices</button>
         </div>
-        {tab === 'po' && <POTab companyId={companyId} docs={poDocs} suppliers={suppliers} stockItems={stockItems} warehouses={warehouses} reload={loadAll} />}
+        {tab === 'po' && <POTab companyId={companyId} docs={poDocs} suppliers={suppliers} stockItems={stockItems} warehouses={warehouses} creditorGroupId={creditorGroupId} reload={loadAll} />}
         {tab === 'git' && <GITTab companyId={companyId} docs={gitDocs} approvedPOs={approvedPOs} reload={loadAll} />}
         {tab === 'grn' && <GRNTab companyId={companyId} docs={grnDocs} approvedPOs={approvedPOs} reload={loadAll} />}
         {tab === 'pinv' && <PINVTab companyId={companyId} docs={pinvDocs} approvedPOs={approvedPOs} reload={loadAll} />}

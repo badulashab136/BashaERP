@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase';
+import { ManagedDropdown } from '../components/ManagedDropdown';
 import './businessMasters.css';
 
 type Nature = 'Assets' | 'Liabilities' | 'Income' | 'Expenses';
@@ -190,6 +191,85 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
   const [filterGroup, setFilterGroup] = useState('All');
   const [filterNature, setFilterNature] = useState<'All' | Nature>('All');
 
+  const [groupQuickOpen, setGroupQuickOpen] = useState(false);
+  const [groupQuickEditId, setGroupQuickEditId] = useState<string | null>(null);
+  const [groupQuickForm, setGroupQuickForm] = useState({ code: '', nameEn: '', nameAr: '', parentName: 'Primary', nature: 'Assets' as Nature });
+
+  async function fetchGroups(): Promise<GroupLite[]> {
+    if (!supabase) return [];
+    const { data: groupRows } = await supabase
+      .from('account_groups')
+      .select('id, name_en, nature')
+      .eq('company_id', companyId)
+      .order('code');
+    return (groupRows || []).map((g: { id: string; name_en: string; nature: string }) => ({
+      id: g.id,
+      nameEn: g.name_en,
+      nature: g.nature as Nature,
+    }));
+  }
+
+  async function reloadGroups() {
+    setGroups(await fetchGroups());
+  }
+
+  function openGroupQuickNew() {
+    setGroupQuickEditId(null);
+    setGroupQuickForm({ code: String(4300 + groups.length * 10), nameEn: '', nameAr: '', parentName: 'Primary', nature: 'Assets' });
+    setGroupQuickOpen(true);
+  }
+
+  async function openGroupQuickEdit(id: string) {
+    if (!supabase) return;
+    const { data } = await supabase.from('account_groups').select('*').eq('id', id).single();
+    if (!data) return;
+    const g = data as { code: string; name_en: string; name_ar: string | null; parent_name: string; nature: string };
+    setGroupQuickEditId(id);
+    setGroupQuickForm({ code: g.code, nameEn: g.name_en, nameAr: g.name_ar || '', parentName: g.parent_name || 'Primary', nature: g.nature as Nature });
+    setGroupQuickOpen(true);
+  }
+
+  async function saveGroupQuick() {
+    if (!supabase) return;
+    const code = groupQuickForm.code.trim();
+    const nameEn = groupQuickForm.nameEn.trim();
+    if (!code || !nameEn) {
+      window.alert('Please enter a code and name for the group.');
+      return;
+    }
+    const payload = {
+      company_id: companyId,
+      code,
+      name_en: nameEn,
+      name_ar: groupQuickForm.nameAr.trim(),
+      parent_name: groupQuickForm.parentName.trim() || 'Primary',
+      nature: groupQuickForm.nature,
+    };
+    if (groupQuickEditId) {
+      await supabase.from('account_groups').update(payload).eq('id', groupQuickEditId);
+    } else {
+      const { data } = await supabase.from('account_groups').insert(payload).select('id').single();
+      if (data) setForm((f) => ({ ...f, groupId: (data as { id: string }).id }));
+    }
+    setGroupQuickOpen(false);
+    await reloadGroups();
+  }
+
+  async function deleteGroupQuick(id: string) {
+    if (!supabase) return;
+    if (ledgers.some((l) => l.groupId === id)) {
+      window.alert('This group still has ledgers under it. Move or delete those first.');
+      return;
+    }
+    if (!window.confirm('Delete this group? This cannot be undone.')) return;
+    const { error } = await supabase.from('account_groups').delete().eq('id', id);
+    if (error) {
+      window.alert('Could not delete this group — it may still be referenced elsewhere.');
+      return;
+    }
+    await reloadGroups();
+  }
+
   useEffect(() => {
     let cancelled = false;
     async function load() {
@@ -197,16 +277,7 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
         setLoading(false);
         return;
       }
-      const { data: groupRows } = await supabase
-        .from('account_groups')
-        .select('id, name_en, nature')
-        .eq('company_id', companyId)
-        .order('code');
-      const gList: GroupLite[] = (groupRows || []).map((g: { id: string; name_en: string; nature: string }) => ({
-        id: g.id,
-        nameEn: g.name_en,
-        nature: g.nature as Nature,
-      }));
+      const gList = await fetchGroups();
 
       const { data: ledgerRows } = await supabase
         .from('ledgers')
@@ -527,11 +598,17 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
               </div>
               <div className="bm-f-grp bm-span-2">
                 <label className="bm-f-lbl"><span>Under Group *</span><span className="bm-ar">تحت مجموعة</span></label>
-                <select className="bm-u-sel" value={form.groupId} onChange={(e) => onGroupChange(e.target.value)}>
-                  {groups.map((g) => (
-                    <option key={g.id} value={g.id}>{g.nameEn} ({g.nature})</option>
-                  ))}
-                </select>
+                <ManagedDropdown
+                  value={form.groupId}
+                  options={groups.map((g) => ({ id: g.id, label: g.nameEn, sublabel: g.nature }))}
+                  placeholder="Select group…"
+                  onChange={onGroupChange}
+                  onAddNew={openGroupQuickNew}
+                  addLabel="+ Add New Group"
+                  onEdit={openGroupQuickEdit}
+                  onDelete={deleteGroupQuick}
+                  underlineClass="bm-u-in"
+                />
               </div>
             </div>
 
@@ -750,6 +827,53 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
               <div className="bm-action-cluster">
                 <button type="button" className="bm-btn" onClick={closeModal}>Cancel</button>
                 <button type="button" className="bm-btn bm-primary" onClick={saveLedger}>Save Ledger</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {groupQuickOpen && (
+        <div className="bm-modal-bg" style={{ zIndex: 1100 }} onClick={(e) => e.target === e.currentTarget && setGroupQuickOpen(false)}>
+          <div className="bm-modal-box" style={{ width: 460 }}>
+            <div className="bm-modal-head">
+              <span>{groupQuickEditId ? 'Edit Account Group' : 'New Account Group'}</span>
+              <button type="button" className="bm-modal-close" onClick={() => setGroupQuickOpen(false)}>✕</button>
+            </div>
+            <div className="bm-modal-body">
+              <div className="bm-grid-2">
+                <div className="bm-f-grp">
+                  <label className="bm-f-lbl">Code</label>
+                  <input className="bm-u-in" value={groupQuickForm.code} onChange={(e) => setGroupQuickForm((f) => ({ ...f, code: e.target.value }))} />
+                </div>
+                <div className="bm-f-grp">
+                  <label className="bm-f-lbl">Nature</label>
+                  <select className="bm-u-sel" value={groupQuickForm.nature} onChange={(e) => setGroupQuickForm((f) => ({ ...f, nature: e.target.value as Nature }))}>
+                    <option value="Assets">Assets</option>
+                    <option value="Liabilities">Liabilities</option>
+                    <option value="Income">Income</option>
+                    <option value="Expenses">Expenses</option>
+                  </select>
+                </div>
+                <div className="bm-f-grp">
+                  <label className="bm-f-lbl">Name (EN)</label>
+                  <input className="bm-u-in" value={groupQuickForm.nameEn} onChange={(e) => setGroupQuickForm((f) => ({ ...f, nameEn: e.target.value }))} />
+                </div>
+                <div className="bm-f-grp">
+                  <label className="bm-f-lbl">Name (AR)</label>
+                  <input className="bm-u-in bm-ar" value={groupQuickForm.nameAr} onChange={(e) => setGroupQuickForm((f) => ({ ...f, nameAr: e.target.value }))} />
+                </div>
+                <div className="bm-f-grp bm-span-2">
+                  <label className="bm-f-lbl">Parent Group</label>
+                  <input className="bm-u-in" value={groupQuickForm.parentName} onChange={(e) => setGroupQuickForm((f) => ({ ...f, parentName: e.target.value }))} />
+                </div>
+              </div>
+            </div>
+            <div className="bm-modal-foot">
+              <span />
+              <div className="bm-action-cluster">
+                <button type="button" className="bm-btn" onClick={() => setGroupQuickOpen(false)}>Cancel</button>
+                <button type="button" className="bm-btn bm-primary" onClick={saveGroupQuick}>Save Group</button>
               </div>
             </div>
           </div>
