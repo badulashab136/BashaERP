@@ -453,8 +453,16 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
   const [savedCount, setSavedCount] = useState(0);
   const [poPrefix, setPoPrefix] = useState('PO-');
 
+  // Goods In Transit: the same form, saved as doc_type 'goods_in_transit' and
+  // linked back to the PO it ships against (origin_id / origin_number).
+  type DocType = 'purchase_order' | 'goods_in_transit';
+  const [docType, setDocType] = useState<DocType>('purchase_order');
+  const [originId, setOriginId] = useState<string | null>(null);
+  const [originNumber, setOriginNumber] = useState('');
+  const [gitCount, setGitCount] = useState(0);
+
   // "Saved POs" panel — a short list fetched on demand when the button opens.
-  type SavedDocSummary = { id: string; doc_number: string; supplier_name: string; doc_date: string; grand_total: number; status: string };
+  type SavedDocSummary = { id: string; doc_number: string; doc_type: DocType; supplier_name: string; doc_date: string; grand_total: number; status: string };
   const [savedListOpen, setSavedListOpen] = useState(false);
   const [savedDocs, setSavedDocs] = useState<SavedDocSummary[]>([]);
   const [savedListLoading, setSavedListLoading] = useState(false);
@@ -480,7 +488,8 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
   // pencil icon switches it back to its editable dropdown on purpose.
   // (Stock Item, per line, stays a plain always-editable dropdown — not locked.)
   const [supplierUnlocked, setSupplierUnlocked] = useState(false);
-  const supplierLocked = Boolean(supplierId) && !supplierUnlocked;
+  // A GIT always ships from its PO's supplier, so it can't be changed there.
+  const supplierLocked = Boolean(supplierId) && (docType === 'goods_in_transit' || !supplierUnlocked);
 
   // Stock items are now local state (not a fixed const) so a new one can be
   // added on the fly from the item picker, without leaving the PO screen.
@@ -506,13 +515,14 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
     let active = true;
     if (!supabase || !companyId) return;
     (async () => {
-      const [companyRes, ledgerRes, itemRes, godownRes, branchRes, countRes] = await Promise.all([
+      const [companyRes, ledgerRes, itemRes, godownRes, branchRes, countRes, gitCountRes] = await Promise.all([
         supabase!.from('companies').select('prefix_po').eq('id', companyId).single(),
         supabase!.from('ledgers').select('id, code, name_en, opening_balance, account_groups(name_en)').eq('company_id', companyId),
         supabase!.from('stock_items').select('id, code, name_en, unit, price, stock_item_godowns(name, qty)').eq('company_id', companyId),
         supabase!.from('stock_item_godowns').select('name, stock_items!inner(company_id)').eq('stock_items.company_id', companyId),
         supabase!.from('branches').select('branch_code, name_en, linked_godown').eq('company_id', companyId),
         supabase!.from('purchase_documents').select('id', { count: 'exact', head: true }).eq('company_id', companyId).eq('doc_type', 'purchase_order'),
+        supabase!.from('purchase_documents').select('id', { count: 'exact', head: true }).eq('company_id', companyId).eq('doc_type', 'goods_in_transit'),
       ]);
       if (!active) return;
 
@@ -562,6 +572,7 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
       }
 
       if (typeof countRes.count === 'number') setSavedCount(countRes.count);
+      if (typeof gitCountRes.count === 'number') setGitCount(gitCountRes.count);
     })();
     return () => {
       active = false;
@@ -674,7 +685,9 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
     const supplier = suppliers.find((s) => s.id === supplierId);
     return {
       company_id: companyId,
-      doc_type: 'purchase_order',
+      doc_type: docType,
+      origin_id: originId,
+      origin_number: originNumber || null,
       doc_number: poNumber,
       doc_date: poDate.split('-').reverse().join('-'), // dd-mm-yyyy -> yyyy-mm-dd
       supplier_id: supplierId || null,
@@ -694,7 +707,7 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
       vat_total: totals.vat,
       grand_total: totals.total,
     };
-  }, [companyId, poNumber, poDate, supplierId, suppliers, supplierAr, vatNo, phone, address, godown, branch, payment, reference, requestedBy, remarks, lines, totals]);
+  }, [companyId, docType, originId, originNumber, poNumber, poDate, supplierId, suppliers, supplierAr, vatNo, phone, address, godown, branch, payment, reference, requestedBy, remarks, lines, totals]);
 
   // Shared by Save Draft and Approve PO — only `status` differs between them.
   const persistPurchaseOrder = useCallback(
@@ -716,6 +729,18 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
       }
       setSaveState('saving');
       setSaveError('');
+
+      // A GIT may only ship what is still open on its PO: the PO quantity
+      // minus what earlier GITs for the same PO already shipped.
+      if (docType === 'goods_in_transit') {
+        const qtyError = await checkGitQuantities();
+        if (qtyError) {
+          setSaveState('error');
+          setSaveError(qtyError);
+          return;
+        }
+      }
+
       const row = { ...buildDocRow(), status };
       const result = docId
         ? await supabase.from('purchase_documents').update(row).eq('id', docId).select('id').single()
@@ -728,14 +753,48 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
       setDocId(result.data.id);
       setDocStatus(status);
       setSaveState('idle');
-      if (!docId) setSavedCount((c) => c + 1);
+      if (!docId) {
+        if (docType === 'goods_in_transit') setGitCount((c) => c + 1);
+        else setSavedCount((c) => c + 1);
+      }
     },
-    [buildDocRow, companyId, docId, lines, supplierId],
+    [buildDocRow, companyId, docId, docType, lines, supplierId, originId, originNumber],
   );
+
+  // Checks every line on this GIT against the open quantity on its source PO.
+  // Returns an error message, or null when all lines fit.
+  const checkGitQuantities = async (): Promise<string | null> => {
+    if (!supabase || !originId) return 'This GIT has no source PO';
+    const [poRes, gitRes] = await Promise.all([
+      supabase.from('purchase_documents').select('lines').eq('id', originId).single(),
+      supabase.from('purchase_documents').select('id, lines').eq('origin_id', originId).eq('doc_type', 'goods_in_transit'),
+    ]);
+    if (poRes.error || !poRes.data) return poRes.error?.message || 'Source PO not found';
+    if (gitRes.error) return gitRes.error.message;
+
+    const ordered = new Map<string, number>();
+    ((poRes.data.lines as LineItem[]) || []).forEach((l) => ordered.set(l.code, (ordered.get(l.code) || 0) + (Number(l.qty) || 0)));
+
+    const shipped = new Map<string, number>();
+    (gitRes.data || []).filter((g) => g.id !== docId).forEach((g) => {
+      ((g.lines as LineItem[]) || []).forEach((l) => shipped.set(l.code, (shipped.get(l.code) || 0) + (Number(l.qty) || 0)));
+    });
+
+    for (const l of lines.filter((x) => x.code)) {
+      const qty = Number(l.qty) || 0;
+      if (qty <= 0) return `Enter a quantity for ${l.code}`;
+      const left = (ordered.get(l.code) || 0) - (shipped.get(l.code) || 0);
+      if (qty > left) return `${l.code}: only ${Math.max(left, 0)} left to ship on ${originNumber}`;
+    }
+    return null;
+  };
 
   // "+ New" — clears the form back to a blank PO (next number, blank lines).
   const startNewPO = () => {
     setDocId(null);
+    setDocType('purchase_order');
+    setOriginId(null);
+    setOriginNumber('');
     setDocStatus('Draft');
     setSaveState('idle');
     setSaveError('');
@@ -761,22 +820,77 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
     setSavedListLoading(true);
     const { data, error } = await supabase
       .from('purchase_documents')
-      .select('id, doc_number, supplier_name, doc_date, grand_total, status')
+      .select('id, doc_number, doc_type, supplier_name, doc_date, grand_total, status')
       .eq('company_id', companyId)
-      .eq('doc_type', 'purchase_order')
+      .in('doc_type', ['purchase_order', 'goods_in_transit'])
       .order('doc_date', { ascending: false })
       .order('created_at', { ascending: false });
     setSavedListLoading(false);
     if (!error && data) setSavedDocs(data as SavedDocSummary[]);
   };
 
-  // Loads a saved PO back into the form for viewing/editing.
+  // "Create GIT" on a saved PO: opens a new GIT with the PO's supplier and
+  // lines, each line's quantity set to what is still open on the PO.
+  const startGitFromPO = async () => {
+    if (!supabase || !docId || docType !== 'purchase_order') return;
+    setSaveState('saving');
+    setSaveError('');
+    const [poRes, gitRes] = await Promise.all([
+      supabase.from('purchase_documents').select('lines').eq('id', docId).single(),
+      supabase.from('purchase_documents').select('lines').eq('origin_id', docId).eq('doc_type', 'goods_in_transit'),
+    ]);
+    if (poRes.error || !poRes.data) {
+      setSaveState('error');
+      setSaveError(poRes.error?.message || 'Could not load this PO');
+      return;
+    }
+    if (gitRes.error) {
+      setSaveState('error');
+      setSaveError(gitRes.error.message);
+      return;
+    }
+
+    const shipped = new Map<string, number>();
+    (gitRes.data || []).forEach((g) => {
+      ((g.lines as LineItem[]) || []).forEach((l) => shipped.set(l.code, (shipped.get(l.code) || 0) + (Number(l.qty) || 0)));
+    });
+    const open = ((poRes.data.lines as LineItem[]) || [])
+      .map((l) => {
+        const left = Math.max(0, (Number(l.qty) || 0) - (shipped.get(l.code) || 0));
+        return { ...l, qty: left, maxQty: left };
+      })
+      .filter((l) => l.qty > 0);
+
+    if (open.length === 0) {
+      setSaveState('error');
+      setSaveError(`Everything on ${poNumber} has already been shipped`);
+      return;
+    }
+
+    const today = new Date();
+    setDocId(null);
+    setDocType('goods_in_transit');
+    setOriginId(docId);
+    setOriginNumber(poNumber);
+    setPoNumber(`GIT-${String(gitCount + 1).padStart(4, '0')}`);
+    setPoDate(`${String(today.getDate()).padStart(2, '0')}-${String(today.getMonth() + 1).padStart(2, '0')}-${today.getFullYear()}`);
+    setDocStatus('Draft');
+    setSaveState('idle');
+    setSupplierUnlocked(false);
+    setLines(open);
+  };
+
+  // Loads a saved PO or GIT back into the form for viewing/editing.
   const openSavedDoc = async (id: string) => {
     if (!supabase) return;
     setSavedListOpen(false);
     const { data, error } = await supabase.from('purchase_documents').select('*').eq('id', id).single();
     if (error || !data) return;
+    const isGit = data.doc_type === 'goods_in_transit';
     setDocId(data.id);
+    setDocType(isGit ? 'goods_in_transit' : 'purchase_order');
+    setOriginId(data.origin_id || null);
+    setOriginNumber(data.origin_number || '');
     setDocStatus(data.status === 'Approved' ? 'Approved' : 'Draft');
     setPoNumber(data.doc_number || '');
     setPoDate(data.doc_date ? data.doc_date.split('-').reverse().join('-') : poDate);
@@ -793,6 +907,11 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
     if (data.warehouse) setGodown(data.warehouse);
     if (data.payment_terms) setPayment(data.payment_terms);
     const storedLines: LineItem[] = Array.isArray(data.lines) ? data.lines : [];
+    if (isGit) {
+      // A GIT's lines are fixed to what was shipped; no blank rows, no stock limit.
+      setLines(storedLines.map((l) => ({ ...l, maxQty: Number(l.qty) || 0 })));
+      return;
+    }
     const restored = storedLines.map((l) => {
       const item = stockItems.find((i) => i.code === l.code);
       return item ? { ...l, maxQty: getStockQty(item, data.warehouse || godown) } : l;
@@ -983,6 +1102,8 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
         .saved-po-status { font-size: 9.5px; font-weight: 600; padding: 1px 6px; border-radius: 10px; text-transform: uppercase; }
         .saved-po-status-draft { background: #f3f4f6; color: var(--text-muted); }
         .saved-po-status-approved { background: #dcfce7; color: var(--success); }
+        .saved-po-type { margin-left: 6px; font-size: 9px; font-weight: 600; color: var(--text-muted); border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; }
+        .origin-tag { margin-left: 10px; font-size: 11px; color: var(--text-muted); }
         .saved-po-row-sub { display: flex; justify-content: space-between; gap: 6px; font-size: 10.5px; color: var(--text-muted); margin-top: 2px; }
         .saved-po-row-sub span:first-child { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .dropdown-item {
@@ -1093,10 +1214,23 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
 
           <div className="top-header">
             <div className="tab-group">
-              <div className="tab-title">Purchase Orders</div>
-              <div className="doc-badge">{docId ? poNumber : 'New PO'}</div>
+              <div className="tab-title">{docType === 'goods_in_transit' ? 'Goods In Transit' : 'Purchase Orders'}</div>
+              <div className="doc-badge">{docId ? poNumber : (docType === 'goods_in_transit' ? 'New GIT' : 'New PO')}</div>
+              {docType === 'goods_in_transit' && originNumber && (
+                <span className="origin-tag">Against PO {originNumber}</span>
+              )}
             </div>
             <div className="top-actions">
+              {docType === 'purchase_order' && (
+                <button
+                  className="po-btn"
+                  onClick={startGitFromPO}
+                  disabled={!docId || saveState === 'saving'}
+                  title={docId ? 'Create a goods-in-transit document for the shipment on this PO' : 'Save the PO first'}
+                >
+                  <i className="fa-solid fa-truck-fast" /> Create GIT
+                </button>
+              )}
               <div style={{ position: 'relative' }}>
                 <button className="po-btn" onClick={toggleSavedList}><i className="fa-regular fa-folder-open" /> Saved POs ({savedCount})</button>
                 {savedListOpen && (
@@ -1109,7 +1243,10 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
                       savedDocs.map((d) => (
                         <div key={d.id} className="saved-po-row" onMouseDown={(e) => { e.preventDefault(); openSavedDoc(d.id); }}>
                           <div className="saved-po-row-main">
-                            <span className="saved-po-number">{d.doc_number}</span>
+                            <span className="saved-po-number">
+                              {d.doc_number}
+                              <span className="saved-po-type">{d.doc_type === 'goods_in_transit' ? 'GIT' : 'PO'}</span>
+                            </span>
                             <span className={`saved-po-status saved-po-status-${d.status.toLowerCase()}`}>{d.status}</span>
                           </div>
                           <div className="saved-po-row-sub">
@@ -1221,8 +1358,12 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
 
             <div className="card" style={{ flex: 1 }}>
               <div className="card-header" style={{ justifyContent: 'space-between' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}><i className="fa-solid fa-list" /> Purchase Order Line Items</div>
-                <button className="po-btn po-btn-primary po-btn-sm" onClick={handleAddRow}><i className="fa-solid fa-plus" /> Add Item Row</button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <i className="fa-solid fa-list" /> {docType === 'goods_in_transit' ? 'Goods In Transit Lines (from PO)' : 'Purchase Order Line Items'}
+                </div>
+                {docType === 'purchase_order' && (
+                  <button className="po-btn po-btn-primary po-btn-sm" onClick={handleAddRow}><i className="fa-solid fa-plus" /> Add Item Row</button>
+                )}
               </div>
               <div className="table-wrap">
                 <table>
@@ -1257,14 +1398,18 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
                         <tr key={l.id}>
                           <td className="text-muted">{i + 1}</td>
                           <td style={{ padding: '0 4px', textAlign: 'left' }}>
-                            <SearchableDropdown
-                              value={l.code}
-                              options={itemOptions}
-                              placeholder="Select item..."
-                              onChange={(val) => handleItemSelect(l.id, val)}
-                              onCreateNew={(q) => setNewItemDraft({ rowId: l.id, query: q })}
-                              createLabel="Add new item"
-                            />
+                            {docType === 'goods_in_transit' ? (
+                              <span style={{ padding: '0 6px' }}><strong>{l.code}</strong> — {l.desc}</span>
+                            ) : (
+                              <SearchableDropdown
+                                value={l.code}
+                                options={itemOptions}
+                                placeholder="Select item..."
+                                onChange={(val) => handleItemSelect(l.id, val)}
+                                onCreateNew={(q) => setNewItemDraft({ rowId: l.id, query: q })}
+                                createLabel="Add new item"
+                              />
+                            )}
                           </td>
                           <td className="text-muted">{l.unit || '—'}</td>
                           <td>
@@ -1274,7 +1419,7 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
                               value={l.qty || ''}
                               placeholder="0"
                               onChange={(e) => handleQtyChange(l.id, Number(e.target.value))}
-                              title={isOverStock ? `Warning: Only ${l.maxQty} available in this warehouse.` : ''}
+                              title={isOverStock ? (docType === 'goods_in_transit' ? `Only ${l.maxQty} left to ship on this PO.` : `Warning: Only ${l.maxQty} available in this warehouse.`) : ''}
                             />
                           </td>
                           <td>
@@ -1334,7 +1479,7 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
             <div className="footer-actions">
               <button className="po-btn"><i className="fa-solid fa-print" /> Print</button>
               <button className="po-btn" disabled={saveState === 'saving'} onClick={() => persistPurchaseOrder('Draft')}>Save Draft</button>
-              <button className="po-btn po-btn-primary" disabled={saveState === 'saving'} onClick={() => persistPurchaseOrder('Approved')}>Approve PO</button>
+              <button className="po-btn po-btn-primary" disabled={saveState === 'saving'} onClick={() => persistPurchaseOrder('Approved')}>{docType === 'goods_in_transit' ? 'Approve GIT' : 'Approve PO'}</button>
             </div>
           </div>
 
