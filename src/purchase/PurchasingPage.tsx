@@ -32,6 +32,13 @@ interface LineItem {
   isSupplierPrice: boolean;
   vatPct: number;
   maxQty: number;
+  // GIT lines only: which PO line this shipment line belongs to (Option A:
+  // stored inside the document's lines JSON). Snapshot quantities are for display.
+  poId?: string;
+  poNumber?: string;
+  poLineId?: string;
+  orderedQty?: number;
+  shippedEarlier?: number;
 }
 
 interface DropdownOption {
@@ -457,9 +464,14 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
   // linked back to the PO it ships against (origin_id / origin_number).
   type DocType = 'purchase_order' | 'goods_in_transit';
   const [docType, setDocType] = useState<DocType>('purchase_order');
-  const [originId, setOriginId] = useState<string | null>(null);
-  const [originNumber, setOriginNumber] = useState('');
   const [gitCount, setGitCount] = useState(0);
+  // Approved POs for the chosen supplier that still have pending quantity,
+  // oldest first, with their lines. Loaded when a supplier is picked in a GIT.
+  type PoOption = { id: string; doc_number: string; doc_date: string; lines: LineItem[]; pendingQty: number; openLines: number };
+  const [poOptions, setPoOptions] = useState<PoOption[]>([]);
+  // Quantity already shipped by other GITs, keyed "poId|poLineId".
+  const [gitShipped, setGitShipped] = useState<Record<string, number>>({});
+  const [poPickerOpen, setPoPickerOpen] = useState(false);
 
   // "Saved POs" panel — a short list fetched on demand when the button opens.
   type SavedDocSummary = { id: string; doc_number: string; doc_type: DocType; supplier_name: string; doc_date: string; grand_total: number; status: string };
@@ -488,8 +500,11 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
   // pencil icon switches it back to its editable dropdown on purpose.
   // (Stock Item, per line, stays a plain always-editable dropdown — not locked.)
   const [supplierUnlocked, setSupplierUnlocked] = useState(false);
-  // A GIT always ships from its PO's supplier, so it can't be changed there.
-  const supplierLocked = Boolean(supplierId) && (docType === 'goods_in_transit' || !supplierUnlocked);
+  // In a GIT the supplier locks once Order No(s) are picked; the pencil clears them.
+  const isGit = docType === 'goods_in_transit';
+  const selectedPoIds = useMemo(() => Array.from(new Set(lines.map((l) => l.poId).filter(Boolean) as string[])), [lines]);
+  const selectedPoNumbers = useMemo(() => Array.from(new Set(lines.map((l) => l.poNumber).filter(Boolean) as string[])), [lines]);
+  const supplierLocked = Boolean(supplierId) && (isGit ? selectedPoIds.length > 0 : !supplierUnlocked);
 
   // Stock items are now local state (not a fixed const) so a new one can be
   // added on the fly from the item picker, without leaving the PO screen.
@@ -598,13 +613,132 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
     return { sub, taxable, vat, total };
   }, [lines]);
 
+  // --- GIT data ---
+  // Loads, for one supplier, every Approved PO with its lines, and how much
+  // each PO line has already shipped on other GITs (excluding `excludeGitId`,
+  // so an open GIT doesn't count its own quantity twice).
+  // Returns the shipped map and all approved POs (not just the open ones),
+  // so callers can use these values straight away.
+  const loadGitContext = async (supplier: string, excludeGitId: string | null) => {
+    const empty = { shipped: {} as Record<string, number>, allPos: [] as { id: string; doc_number: string; doc_date: string; lines: LineItem[] }[] };
+    if (!supabase || !companyId || !supplier) {
+      setPoOptions([]);
+      setGitShipped({});
+      return empty;
+    }
+    const [poRes, gitRes] = await Promise.all([
+      supabase
+        .from('purchase_documents')
+        .select('id, doc_number, doc_date, created_at, lines')
+        .eq('company_id', companyId)
+        .eq('doc_type', 'purchase_order')
+        .eq('status', 'Approved')
+        .eq('supplier_id', supplier)
+        .order('doc_date', { ascending: true })
+        .order('created_at', { ascending: true }),
+      supabase.from('purchase_documents').select('id, lines').eq('company_id', companyId).eq('doc_type', 'goods_in_transit'),
+    ]);
+    if (poRes.error || gitRes.error) {
+      setSaveState('error');
+      setSaveError((poRes.error || gitRes.error)!.message);
+      return empty;
+    }
+
+    const shipped: Record<string, number> = {};
+    (gitRes.data || []).filter((g) => g.id !== excludeGitId).forEach((g) => {
+      ((g.lines as LineItem[]) || []).forEach((l) => {
+        if (!l.poId || !l.poLineId) return;
+        const key = `${l.poId}|${l.poLineId}`;
+        shipped[key] = (shipped[key] || 0) + (Number(l.qty) || 0);
+      });
+    });
+
+    const allPos = (poRes.data || []).map((p) => ({
+      id: p.id as string,
+      doc_number: p.doc_number as string,
+      doc_date: p.doc_date as string,
+      lines: ((p.lines as LineItem[]) || []),
+    }));
+    const options: PoOption[] = allPos
+      .map((p) => {
+        let pendingQty = 0;
+        let openLines = 0;
+        p.lines.forEach((l) => {
+          const left = (Number(l.qty) || 0) - (shipped[`${p.id}|${l.id}`] || 0);
+          if (left > 0) {
+            pendingQty += left;
+            openLines += 1;
+          }
+        });
+        return { id: p.id, doc_number: p.doc_number, doc_date: p.doc_date, lines: p.lines, pendingQty, openLines };
+      })
+      .filter((o) => o.openLines > 0);
+
+    setGitShipped(shipped);
+    setPoOptions(options);
+    return { shipped, allPos };
+  };
+
+  // Builds the GIT lines for the chosen POs, oldest PO first. Each line is one
+  // open PO line; any quantity already typed on the same PO line is kept.
+  const buildGitLines = (selectedIds: string[], previous: LineItem[]): LineItem[] => {
+    const prevQty = new Map(previous.map((l) => [`${l.poId}|${l.poLineId}`, Number(l.qty) || 0]));
+    const rows: LineItem[] = [];
+    poOptions
+      .filter((p) => selectedIds.includes(p.id))
+      .forEach((p) => {
+        p.lines.forEach((pl) => {
+          if (!pl.code) return;
+          const ordered = Number(pl.qty) || 0;
+          const earlier = gitShipped[`${p.id}|${pl.id}`] || 0;
+          const open = ordered - earlier;
+          if (open <= 0) return;
+          const key = `${p.id}|${pl.id}`;
+          rows.push({
+            ...createBlankLine(),
+            code: pl.code,
+            desc: pl.desc,
+            unit: pl.unit,
+            price: Number(pl.price) || 0,
+            isSupplierPrice: pl.isSupplierPrice,
+            vatPct: Number(pl.vatPct) || 0,
+            qty: Math.min(prevQty.get(key) ?? 0, open),
+            maxQty: open,
+            poId: p.id,
+            poNumber: p.doc_number,
+            poLineId: pl.id,
+            orderedQty: ordered,
+            shippedEarlier: earlier,
+          });
+        });
+      });
+    return rows;
+  };
+
   // --- Handlers ---
   const handleAddRow = () => {
     setLines([...lines, createBlankLine()]);
   };
 
+  // Ticks/unticks a PO in the Order No picker. The lines follow the selection.
+  const togglePo = (poId: string) => {
+    const next = selectedPoIds.includes(poId) ? selectedPoIds.filter((x) => x !== poId) : [...selectedPoIds, poId];
+    setLines(buildGitLines(next, lines));
+  };
+
+  // Fills an item's GIT quantity across its open rows, oldest PO first.
+  const allocateGroup = (code: string, total: number) => {
+    let remaining = Math.max(0, total);
+    setLines(lines.map((l) => {
+      if (l.code !== code || l.poId === undefined) return l;
+      const take = Math.min(remaining, l.maxQty);
+      remaining -= take;
+      return { ...l, qty: take };
+    }));
+  };
+
   const handleDeleteRow = (id: string) => {
-    if (lines.length === 1) {
+    if (!isGit && lines.length === 1) {
       alert('You need at least one item line.');
       return;
     }
@@ -661,6 +795,13 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
   // picked before the supplier was chosen still ends up at that supplier's rate.
   const handleSupplierChange = (newSupplierId: string) => {
     setSupplierId(newSupplierId);
+    if (isGit) {
+      // A GIT is built from the supplier's approved POs, so a new supplier starts over.
+      setLines([]);
+      setPoPickerOpen(false);
+      loadGitContext(newSupplierId, docId);
+      return;
+    }
     setLines(lines.map(l => {
       if (!l.code) return l;
       const item = stockItems.find(i => i.code === l.code);
@@ -686,8 +827,10 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
     return {
       company_id: companyId,
       doc_type: docType,
-      origin_id: originId,
-      origin_number: originNumber || null,
+      // One PO -> origin_id points at it. Several POs -> origin_id stays empty
+      // and every line keeps its own PO link; origin_number lists them all.
+      origin_id: selectedPoIds.length === 1 ? selectedPoIds[0] : null,
+      origin_number: selectedPoNumbers.length ? selectedPoNumbers.join(', ') : null,
       doc_number: poNumber,
       doc_date: poDate.split('-').reverse().join('-'), // dd-mm-yyyy -> yyyy-mm-dd
       supplier_id: supplierId || null,
@@ -702,12 +845,13 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
       reference: reference || null,
       buyer: requestedBy || null,
       notes: remarks || null,
-      lines: lines.filter((l) => l.code),
+      // A GIT saves only the lines it actually ships.
+      lines: isGit ? lines.filter((l) => l.code && (Number(l.qty) || 0) > 0) : lines.filter((l) => l.code),
       subtotal: totals.taxable,
       vat_total: totals.vat,
       grand_total: totals.total,
     };
-  }, [companyId, docType, originId, originNumber, poNumber, poDate, supplierId, suppliers, supplierAr, vatNo, phone, address, godown, branch, payment, reference, requestedBy, remarks, lines, totals]);
+  }, [companyId, docType, isGit, selectedPoIds, selectedPoNumbers, poNumber, poDate, supplierId, suppliers, supplierAr, vatNo, phone, address, godown, branch, payment, reference, requestedBy, remarks, lines, totals]);
 
   // Shared by Save Draft and Approve PO — only `status` differs between them.
   const persistPurchaseOrder = useCallback(
@@ -758,33 +902,51 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
         else setSavedCount((c) => c + 1);
       }
     },
-    [buildDocRow, companyId, docId, docType, lines, supplierId, originId, originNumber],
+    [buildDocRow, companyId, docId, docType, lines, supplierId],
   );
 
   // Checks every line on this GIT against the open quantity on its source PO.
   // Returns an error message, or null when all lines fit.
   const checkGitQuantities = async (): Promise<string | null> => {
-    if (!supabase || !originId) return 'This GIT has no source PO';
+    if (!supabase || !companyId) return 'Supabase is not configured';
+    const active = lines.filter((l) => l.code && (Number(l.qty) || 0) > 0);
+    if (active.length === 0) return 'Enter a GIT quantity on at least one line';
+    if (active.some((l) => !l.poId || !l.poLineId)) return 'Every GIT line must belong to an order';
+
+    const poIds = Array.from(new Set(active.map((l) => l.poId as string)));
     const [poRes, gitRes] = await Promise.all([
-      supabase.from('purchase_documents').select('lines').eq('id', originId).single(),
-      supabase.from('purchase_documents').select('id, lines').eq('origin_id', originId).eq('doc_type', 'goods_in_transit'),
+      supabase.from('purchase_documents').select('id, doc_number, status, lines').in('id', poIds),
+      supabase.from('purchase_documents').select('id, lines').eq('company_id', companyId).eq('doc_type', 'goods_in_transit'),
     ]);
-    if (poRes.error || !poRes.data) return poRes.error?.message || 'Source PO not found';
+    if (poRes.error) return poRes.error.message;
     if (gitRes.error) return gitRes.error.message;
 
-    const ordered = new Map<string, number>();
-    ((poRes.data.lines as LineItem[]) || []).forEach((l) => ordered.set(l.code, (ordered.get(l.code) || 0) + (Number(l.qty) || 0)));
+    // Ordered quantity per PO line, read from the database (not the screen).
+    const ordered = new Map<string, { qty: number; poNumber: string }>();
+    (poRes.data || []).forEach((p) => {
+      if (p.status !== 'Approved') return;
+      ((p.lines as LineItem[]) || []).forEach((l) => ordered.set(`${p.id}|${l.id}`, { qty: Number(l.qty) || 0, poNumber: p.doc_number }));
+    });
+    const approvedIds = new Set((poRes.data || []).filter((p) => p.status === 'Approved').map((p) => p.id));
+    const unapproved = poIds.find((id) => !approvedIds.has(id));
+    if (unapproved) return 'Only Approved POs can be shipped';
 
-    const shipped = new Map<string, number>();
+    const shipped: Record<string, number> = {};
     (gitRes.data || []).filter((g) => g.id !== docId).forEach((g) => {
-      ((g.lines as LineItem[]) || []).forEach((l) => shipped.set(l.code, (shipped.get(l.code) || 0) + (Number(l.qty) || 0)));
+      ((g.lines as LineItem[]) || []).forEach((l) => {
+        if (!l.poId || !l.poLineId) return;
+        const key = `${l.poId}|${l.poLineId}`;
+        shipped[key] = (shipped[key] || 0) + (Number(l.qty) || 0);
+      });
     });
 
-    for (const l of lines.filter((x) => x.code)) {
+    for (const l of active) {
+      const key = `${l.poId}|${l.poLineId}`;
+      const po = ordered.get(key);
+      if (!po) return `${l.code} is no longer on ${l.poNumber}`;
       const qty = Number(l.qty) || 0;
-      if (qty <= 0) return `Enter a quantity for ${l.code}`;
-      const left = (ordered.get(l.code) || 0) - (shipped.get(l.code) || 0);
-      if (qty > left) return `${l.code}: only ${Math.max(left, 0)} left to ship on ${originNumber}`;
+      const left = po.qty - (shipped[key] || 0);
+      if (qty > left) return `${l.code} on ${po.poNumber}: only ${Math.max(left, 0)} left to ship`;
     }
     return null;
   };
@@ -793,8 +955,9 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
   const startNewPO = () => {
     setDocId(null);
     setDocType('purchase_order');
-    setOriginId(null);
-    setOriginNumber('');
+    setPoOptions([]);
+    setGitShipped({});
+    setPoPickerOpen(false);
     setDocStatus('Draft');
     setSaveState('idle');
     setSaveError('');
@@ -831,53 +994,24 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
 
   // "Create GIT" on a saved PO: opens a new GIT with the PO's supplier and
   // lines, each line's quantity set to what is still open on the PO.
-  const startGitFromPO = async () => {
-    if (!supabase || !docId || docType !== 'purchase_order') return;
-    setSaveState('saving');
-    setSaveError('');
-    const [poRes, gitRes] = await Promise.all([
-      supabase.from('purchase_documents').select('lines').eq('id', docId).single(),
-      supabase.from('purchase_documents').select('lines').eq('origin_id', docId).eq('doc_type', 'goods_in_transit'),
-    ]);
-    if (poRes.error || !poRes.data) {
-      setSaveState('error');
-      setSaveError(poRes.error?.message || 'Could not load this PO');
-      return;
-    }
-    if (gitRes.error) {
-      setSaveState('error');
-      setSaveError(gitRes.error.message);
-      return;
-    }
-
-    const shipped = new Map<string, number>();
-    (gitRes.data || []).forEach((g) => {
-      ((g.lines as LineItem[]) || []).forEach((l) => shipped.set(l.code, (shipped.get(l.code) || 0) + (Number(l.qty) || 0)));
-    });
-    const open = ((poRes.data.lines as LineItem[]) || [])
-      .map((l) => {
-        const left = Math.max(0, (Number(l.qty) || 0) - (shipped.get(l.code) || 0));
-        return { ...l, qty: left, maxQty: left };
-      })
-      .filter((l) => l.qty > 0);
-
-    if (open.length === 0) {
-      setSaveState('error');
-      setSaveError(`Everything on ${poNumber} has already been shipped`);
-      return;
-    }
-
+  const startNewGit = () => {
     const today = new Date();
     setDocId(null);
     setDocType('goods_in_transit');
-    setOriginId(docId);
-    setOriginNumber(poNumber);
     setPoNumber(`GIT-${String(gitCount + 1).padStart(4, '0')}`);
     setPoDate(`${String(today.getDate()).padStart(2, '0')}-${String(today.getMonth() + 1).padStart(2, '0')}-${today.getFullYear()}`);
+    setReference('');
+    setRemarks('');
     setDocStatus('Draft');
     setSaveState('idle');
+    setSaveError('');
+    setSupplierId('');
+    setSupplierAr(''); setVatNo(''); setPhone(''); setAddress('');
     setSupplierUnlocked(false);
-    setLines(open);
+    setPoOptions([]);
+    setGitShipped({});
+    setPoPickerOpen(false);
+    setLines([]);
   };
 
   // Loads a saved PO or GIT back into the form for viewing/editing.
@@ -889,8 +1023,6 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
     const isGit = data.doc_type === 'goods_in_transit';
     setDocId(data.id);
     setDocType(isGit ? 'goods_in_transit' : 'purchase_order');
-    setOriginId(data.origin_id || null);
-    setOriginNumber(data.origin_number || '');
     setDocStatus(data.status === 'Approved' ? 'Approved' : 'Draft');
     setPoNumber(data.doc_number || '');
     setPoDate(data.doc_date ? data.doc_date.split('-').reverse().join('-') : poDate);
@@ -908,8 +1040,20 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
     if (data.payment_terms) setPayment(data.payment_terms);
     const storedLines: LineItem[] = Array.isArray(data.lines) ? data.lines : [];
     if (isGit) {
-      // A GIT's lines are fixed to what was shipped; no blank rows, no stock limit.
-      setLines(storedLines.map((l) => ({ ...l, maxQty: Number(l.qty) || 0 })));
+      // Reload the supplier's PO context (excluding this GIT's own quantities),
+      // so the pending figures reflect the PO as it is now.
+      setPoPickerOpen(false);
+      const ctx = await loadGitContext(data.supplier_id || '', data.id);
+      const allByKey = new Map<string, number>();
+      ctx.allPos.forEach((p) => p.lines.forEach((l) => allByKey.set(`${p.id}|${l.id}`, Number(l.qty) || 0)));
+      setLines(
+        storedLines.map((l) => {
+          const key = `${l.poId}|${l.poLineId}`;
+          const ordered = allByKey.get(key) ?? l.orderedQty ?? 0;
+          const earlier = ctx.shipped[key] || 0;
+          return { ...l, orderedQty: ordered, shippedEarlier: earlier, maxQty: Math.max(0, ordered - earlier) };
+        }),
+      );
       return;
     }
     const restored = storedLines.map((l) => {
@@ -1104,6 +1248,13 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
         .saved-po-status-approved { background: #dcfce7; color: var(--success); }
         .saved-po-type { margin-left: 6px; font-size: 9px; font-weight: 600; color: var(--text-muted); border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; }
         .origin-tag { margin-left: 10px; font-size: 11px; color: var(--text-muted); }
+        .po-picker-btn { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 6px; height: 26px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+        .po-picker-btn:disabled { color: var(--text-light); cursor: not-allowed; }
+        .po-picker-panel { position: absolute; top: 100%; left: 0; right: 0; z-index: 50; margin-top: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 8px 20px rgba(0,0,0,0.12); max-height: 240px; overflow-y: auto; }
+        .po-picker-row { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--border); cursor: pointer; }
+        .po-picker-row:last-child { border-bottom: none; }
+        .po-picker-row:hover { background: var(--primary-light); }
+        .git-group-row td { background: var(--primary-light); }
         .saved-po-row-sub { display: flex; justify-content: space-between; gap: 6px; font-size: 10.5px; color: var(--text-muted); margin-top: 2px; }
         .saved-po-row-sub span:first-child { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .dropdown-item {
@@ -1216,21 +1367,14 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
             <div className="tab-group">
               <div className="tab-title">{docType === 'goods_in_transit' ? 'Goods In Transit' : 'Purchase Orders'}</div>
               <div className="doc-badge">{docId ? poNumber : (docType === 'goods_in_transit' ? 'New GIT' : 'New PO')}</div>
-              {docType === 'goods_in_transit' && originNumber && (
-                <span className="origin-tag">Against PO {originNumber}</span>
+              {isGit && selectedPoNumbers.length > 0 && (
+                <span className="origin-tag">Against {selectedPoNumbers.length > 1 ? 'POs' : 'PO'} {selectedPoNumbers.join(', ')}</span>
               )}
             </div>
             <div className="top-actions">
-              {docType === 'purchase_order' && (
-                <button
-                  className="po-btn"
-                  onClick={startGitFromPO}
-                  disabled={!docId || saveState === 'saving'}
-                  title={docId ? 'Create a goods-in-transit document for the shipment on this PO' : 'Save the PO first'}
-                >
-                  <i className="fa-solid fa-truck-fast" /> Create GIT
-                </button>
-              )}
+              <button className="po-btn" onClick={startNewGit} title="Start a new goods-in-transit shipment">
+                <i className="fa-solid fa-truck-fast" /> New GIT
+              </button>
               <div style={{ position: 'relative' }}>
                 <button className="po-btn" onClick={toggleSavedList}><i className="fa-regular fa-folder-open" /> Saved POs ({savedCount})</button>
                 {savedListOpen && (
@@ -1277,7 +1421,20 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
                     {supplierLocked ? (
                       <div className="locked-field">
                         <span dangerouslySetInnerHTML={{ __html: supplierOptions.find(o => o.value === supplierId)?.label || '' }} />
-                        <button type="button" className="locked-edit-btn" onClick={() => setSupplierUnlocked(true)} title="Change supplier">
+                        <button
+                          type="button"
+                          className="locked-edit-btn"
+                          onClick={() => {
+                            if (isGit) {
+                              // Changing the supplier of a GIT drops its order lines.
+                              setLines([]);
+                              setPoOptions([]);
+                              setPoPickerOpen(false);
+                            }
+                            setSupplierUnlocked(true);
+                          }}
+                          title="Change supplier"
+                        >
                           <i className="fa-solid fa-pen" />
                         </button>
                       </div>
@@ -1312,6 +1469,34 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
                     <label>PO Number *</label>
                     <div className="input-wrap"><input type="text" value={poNumber} onChange={e => setPoNumber(e.target.value)} style={{fontWeight:600}} /></div>
                   </div>
+                  {isGit && (
+                    <div className="input-inline-row">
+                      <label>Order No *</label>
+                      <div className="input-wrap" style={{ position: 'relative' }}>
+                        <button type="button" className="po-picker-btn" disabled={!supplierId} onClick={() => setPoPickerOpen((o) => !o)}>
+                          <span>{selectedPoNumbers.length ? selectedPoNumbers.join(', ') : (supplierId ? 'Select order(s)…' : 'Select supplier first')}</span>
+                          <i className="fa-solid fa-chevron-down" />
+                        </button>
+                        {poPickerOpen && (
+                          <div className="po-picker-panel">
+                            {poOptions.length === 0 ? (
+                              <div className="dropdown-empty">No approved POs with pending quantity for this supplier</div>
+                            ) : (
+                              poOptions.map((p) => (
+                                <label key={p.id} className="po-picker-row">
+                                  <input type="checkbox" checked={selectedPoIds.includes(p.id)} onChange={() => togglePo(p.id)} />
+                                  <span className="saved-po-number">{p.doc_number}</span>
+                                  <span className="text-muted">{p.doc_date ? p.doc_date.split('-').reverse().join('-') : ''}</span>
+                                  <span className="text-muted">{p.openLines} open line{p.openLines === 1 ? '' : 's'}</span>
+                                  <span className="text-bold">Pending {p.pendingQty}</span>
+                                </label>
+                              ))
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
                   <div className="input-inline-row">
                     <label>Requested By</label>
                     <div className="input-wrap">
@@ -1365,6 +1550,112 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
                   <button className="po-btn po-btn-primary po-btn-sm" onClick={handleAddRow}><i className="fa-solid fa-plus" /> Add Item Row</button>
                 )}
               </div>
+              {isGit ? (
+              <div className="table-wrap">
+                <table>
+                  <colgroup>
+                    <col style={{ width: '3%' }} /><col style={{ width: '8%' }} /><col style={{ width: '16%' }} />
+                    <col style={{ width: '5%' }} /><col style={{ width: '7%' }} /><col style={{ width: '8%' }} />
+                    <col style={{ width: '8%' }} /><col style={{ width: '8%' }} /><col style={{ width: '8%' }} />
+                    <col style={{ width: '8%' }} /><col style={{ width: '5%' }} /><col style={{ width: '5%' }} />
+                    <col style={{ width: '7%' }} /><col style={{ width: '4%' }} />
+                  </colgroup>
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>PO NO</th>
+                      <th>ITEM / DESCRIPTION</th>
+                      <th>UNIT</th>
+                      <th>ORDERED</th>
+                      <th>SHIPPED EARLIER</th>
+                      <th>GIT QTY</th>
+                      <th>PENDING</th>
+                      <th>PRICE</th>
+                      <th>TAXABLE</th>
+                      <th>VAT%</th>
+                      <th>VAT AMT</th>
+                      <th>LINE TOTAL</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {lines.length === 0 && (
+                      <tr>
+                        <td colSpan={14} className="text-muted" style={{ textAlign: 'center', padding: 16 }}>
+                          {supplierId ? 'Select Order No to load its open lines' : 'Select a supplier, then Order No'}
+                        </td>
+                      </tr>
+                    )}
+                    {lines.map((l, i) => {
+                      const gross = (Number(l.qty) || 0) * (Number(l.price) || 0);
+                      const vatAmt = gross * ((Number(l.vatPct) || 0) / 100);
+                      const total = gross + vatAmt;
+                      const qty = Number(l.qty) || 0;
+                      const pending = Math.max(0, (l.orderedQty ?? 0) - (l.shippedEarlier ?? 0) - qty);
+                      const isOver = qty > l.maxQty;
+                      const sameItem = lines.filter((x) => x.code === l.code);
+                      const isFirstOfItem = sameItem[0]?.id === l.id;
+                      const groupQty = sameItem.reduce((s, x) => s + (Number(x.qty) || 0), 0);
+                      const groupOpen = sameItem.reduce((s, x) => s + (x.maxQty || 0), 0);
+
+                      return (
+                        <React.Fragment key={l.id}>
+                          {sameItem.length > 1 && isFirstOfItem && (
+                            <tr className="git-group-row">
+                              <td />
+                              <td />
+                              <td style={{ textAlign: 'left' }}><strong>{l.code}</strong> {l.desc}</td>
+                              <td />
+                              <td />
+                              <td />
+                              <td>
+                                <input
+                                  type="number"
+                                  className="text-right"
+                                  value={groupQty || ''}
+                                  placeholder="0"
+                                  onChange={(e) => allocateGroup(l.code, Number(e.target.value))}
+                                  title="Total to ship for this item. It is filled oldest PO first."
+                                />
+                              </td>
+                              <td className="text-right text-muted">{Math.max(0, groupOpen - groupQty)}</td>
+                              <td colSpan={6} className="text-muted" style={{ textAlign: 'left', fontSize: 10 }}>
+                                Open {groupOpen} across {sameItem.length} POs. Fill total goes oldest PO first.
+                              </td>
+                            </tr>
+                          )}
+                          <tr>
+                            <td className="text-muted">{i + 1}</td>
+                            <td className="text-muted">{l.poNumber || '—'}</td>
+                            <td style={{ textAlign: 'left' }}>{l.code ? <><strong>{l.code}</strong> — {l.desc}</> : '—'}</td>
+                            <td className="text-muted">{l.unit || '—'}</td>
+                            <td className="text-right">{l.orderedQty ?? 0}</td>
+                            <td className="text-right">{l.shippedEarlier ?? 0}</td>
+                            <td>
+                              <input
+                                type="number"
+                                className={`text-right ${isOver ? 'error' : ''}`}
+                                value={l.qty || ''}
+                                placeholder="0"
+                                onChange={(e) => handleQtyChange(l.id, Number(e.target.value))}
+                                title={isOver ? `Only ${l.maxQty} left to ship on ${l.poNumber}.` : ''}
+                              />
+                            </td>
+                            <td className="text-right">{pending}</td>
+                            <td className="text-right">{fmt(Number(l.price) || 0)}</td>
+                            <td className="text-bold text-right">{fmt(gross)}</td>
+                            <td className="text-right">{l.vatPct || 0}%</td>
+                            <td className="text-bold text-right">{fmt(vatAmt)}</td>
+                            <td className="text-bold text-primary text-right">{fmt(total)}</td>
+                            <td><button className="icon-btn" onClick={() => handleDeleteRow(l.id)}><i className="fa-solid fa-minus" /></button></td>
+                          </tr>
+                        </React.Fragment>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              ) : (
               <div className="table-wrap">
                 <table>
                   <colgroup>
@@ -1398,18 +1689,14 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
                         <tr key={l.id}>
                           <td className="text-muted">{i + 1}</td>
                           <td style={{ padding: '0 4px', textAlign: 'left' }}>
-                            {docType === 'goods_in_transit' ? (
-                              <span style={{ padding: '0 6px' }}><strong>{l.code}</strong> — {l.desc}</span>
-                            ) : (
-                              <SearchableDropdown
-                                value={l.code}
-                                options={itemOptions}
-                                placeholder="Select item..."
-                                onChange={(val) => handleItemSelect(l.id, val)}
-                                onCreateNew={(q) => setNewItemDraft({ rowId: l.id, query: q })}
-                                createLabel="Add new item"
-                              />
-                            )}
+                            <SearchableDropdown
+                              value={l.code}
+                              options={itemOptions}
+                              placeholder="Select item..."
+                              onChange={(val) => handleItemSelect(l.id, val)}
+                              onCreateNew={(q) => setNewItemDraft({ rowId: l.id, query: q })}
+                              createLabel="Add new item"
+                            />
                           </td>
                           <td className="text-muted">{l.unit || '—'}</td>
                           <td>
@@ -1419,7 +1706,7 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
                               value={l.qty || ''}
                               placeholder="0"
                               onChange={(e) => handleQtyChange(l.id, Number(e.target.value))}
-                              title={isOverStock ? (docType === 'goods_in_transit' ? `Only ${l.maxQty} left to ship on this PO.` : `Warning: Only ${l.maxQty} available in this warehouse.`) : ''}
+                              title={isOverStock ? `Warning: Only ${l.maxQty} available in this warehouse.` : ''}
                             />
                           </td>
                           <td>
@@ -1446,6 +1733,7 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
                   </tbody>
                 </table>
               </div>
+              )}
             </div>
 
           </div>
