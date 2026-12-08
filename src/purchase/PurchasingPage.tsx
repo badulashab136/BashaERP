@@ -1,2257 +1,1385 @@
-import { useEffect, useMemo, useState } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import { supabase } from '../lib/supabase';
-import { ManagedDropdown } from '../components/ManagedDropdown';
-import './purchasing.css';
 
-type DocType = 'purchase_order' | 'goods_in_transit' | 'grn' | 'purchase_invoice';
-type Tab = 'po' | 'git' | 'grn' | 'pinv';
-
-interface Line {
-  itemId: string;
+/* =========================================
+   TYPES
+   ========================================= */
+interface Supplier {
+  id: string;
   code: string;
   nameEn: string;
+  balance: number;
+}
+
+interface StockItem {
+  code: string;
+  desc: string;
+  unit: string;
+  price: number;
+  // Real stock sits per-godown (any number of godowns, any names) rather than
+  // a fixed Main/Central pair, so this carries whatever the warehouse table
+  // actually has: { "Main Warehouse": 900, "Jeddah Godown": 300, ... }.
+  qtyByGodown: Record<string, number>;
+}
+
+interface LineItem {
+  id: string;
+  code: string;
+  desc: string;
   unit: string;
   qty: number;
-  rate: number;
-  discPct?: number;
+  price: number;
+  isSupplierPrice: boolean;
   vatPct: number;
-  receivedQty?: number;
-  rejectedQty?: number;
-  batch?: string;
-  expiry?: string;
-  lineEta?: string;
+  maxQty: number;
 }
 
-interface DocRow {
-  id: string;
-  doc_type: DocType;
-  doc_number: string;
-  status: string;
-  origin_id: string | null;
-  origin_number: string | null;
-  supplier_id: string | null;
-  supplier_name: string;
-  supplier_vat: string | null;
-  supplier_cr: string | null;
-  supplier_group: string | null;
-  supplier_phone: string | null;
-  supplier_email: string | null;
-  supplier_address: string | null;
-  buyer: string | null;
-  fx_rate: number;
-  discount_total: number;
-  transit_route: string | null;
-  freight_amount: number;
-  supplier_dn_no: string | null;
-  received_by: string | null;
-  gate_ref: string | null;
-  cost_center: string | null;
-  purchase_ledger: string | null;
-  vat_ledger: string | null;
-  doc_date: string;
-  due_date: string | null;
-  warehouse: string;
-  currency: string;
-  payment_terms: string | null;
-  reference: string | null;
-  order_confirmation_date: string | null;
-  loading_date: string | null;
-  shipped_date: string | null;
-  carrier: string | null;
-  tracking_no: string | null;
-  expected_arrival_date: string | null;
-  actual_arrival_date: string | null;
-  supplier_invoice_no: string | null;
-  supplier_invoice_date: string | null;
-  notes: string | null;
-  lines: Line[];
-  subtotal: number;
-  vat_total: number;
-  grand_total: number;
-  stock_posted: boolean;
-  created_at: string;
+interface DropdownOption {
+  value: string;
+  label: string;
+  meta?: string;
+  metaClass?: 'success' | 'warning' | 'default';
 }
 
-interface SupplierLite {
-  id: string;
-  code: string;
-  nameEn: string;
-  vatNo: string;
-  crNo: string;
-}
-
-interface StockItemLite {
-  id: string;
-  code: string;
-  nameEn: string;
-  unit: string;
-  cost: number;
-  defaultGodown: string;
-}
-
-function fmt(n: number): string {
-  return (Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-}
-
-function todayStr(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
-function nextDocNumber(existing: DocRow[], prefix: string): string {
-  let max = 1000;
-  existing.forEach((d) => {
-    const m = d.doc_number.match(/(\d+)\s*$/);
-    if (m) {
-      const n = parseInt(m[1], 10);
-      if (n > max) max = n;
-    }
-  });
-  return `${prefix}${max + 1}`;
-}
-
-function rowToDoc(r: Record<string, unknown>): DocRow {
-  return {
-    id: r.id as string,
-    doc_type: r.doc_type as DocType,
-    doc_number: r.doc_number as string,
-    status: (r.status as string) || 'Draft',
-    origin_id: (r.origin_id as string) || null,
-    origin_number: (r.origin_number as string) || null,
-    supplier_id: (r.supplier_id as string) || null,
-    supplier_name: (r.supplier_name as string) || '',
-    supplier_vat: (r.supplier_vat as string) || null,
-    supplier_cr: (r.supplier_cr as string) || null,
-    supplier_group: (r.supplier_group as string) || null,
-    supplier_phone: (r.supplier_phone as string) || null,
-    supplier_email: (r.supplier_email as string) || null,
-    supplier_address: (r.supplier_address as string) || null,
-    buyer: (r.buyer as string) || null,
-    fx_rate: Number(r.fx_rate) || 1,
-    discount_total: Number(r.discount_total) || 0,
-    transit_route: (r.transit_route as string) || null,
-    freight_amount: Number(r.freight_amount) || 0,
-    supplier_dn_no: (r.supplier_dn_no as string) || null,
-    received_by: (r.received_by as string) || null,
-    gate_ref: (r.gate_ref as string) || null,
-    cost_center: (r.cost_center as string) || null,
-    purchase_ledger: (r.purchase_ledger as string) || null,
-    vat_ledger: (r.vat_ledger as string) || null,
-    doc_date: (r.doc_date as string) || todayStr(),
-    due_date: (r.due_date as string) || null,
-    warehouse: (r.warehouse as string) || 'Main Warehouse',
-    currency: (r.currency as string) || 'SAR',
-    payment_terms: (r.payment_terms as string) || null,
-    reference: (r.reference as string) || null,
-    order_confirmation_date: (r.order_confirmation_date as string) || null,
-    loading_date: (r.loading_date as string) || null,
-    shipped_date: (r.shipped_date as string) || null,
-    carrier: (r.carrier as string) || null,
-    tracking_no: (r.tracking_no as string) || null,
-    expected_arrival_date: (r.expected_arrival_date as string) || null,
-    actual_arrival_date: (r.actual_arrival_date as string) || null,
-    supplier_invoice_no: (r.supplier_invoice_no as string) || null,
-    supplier_invoice_date: (r.supplier_invoice_date as string) || null,
-    notes: (r.notes as string) || null,
-    lines: Array.isArray(r.lines) ? (r.lines as Line[]) : [],
-    subtotal: Number(r.subtotal) || 0,
-    vat_total: Number(r.vat_total) || 0,
-    grand_total: Number(r.grand_total) || 0,
-    stock_posted: Boolean(r.stock_posted),
-    created_at: (r.created_at as string) || '',
-  };
-}
-
-function StatusBadge({ status }: { status: string }) {
-  const cls =
-    status === 'Approved' || status === 'Posted' || status === 'Paid' || status === 'Accepted to Stock'
-      ? 'pur-badge-approved'
-      : status === 'Cancelled'
-      ? 'pur-badge-cancelled'
-      : status === 'Arrived' || status === 'Arrived at Port'
-      ? 'pur-badge-arrived'
-      : status === 'In Transit' || status === 'Customs Clearance'
-      ? 'pur-badge-transit'
-      : status === 'QC Hold'
-      ? 'pur-badge-cancelled'
-      : 'pur-badge-draft';
-  return <span className={`pur-badge ${cls}`}>{status}</span>;
-}
-
-/* ───────────────────────── Purchase Order Tab ───────────────────────── */
-
-type SupplierGroup = 'Local SAR' | 'Import USD' | 'Unpriced RFQ';
-
-interface POFormState {
-  id: string;
-  docNumber: string;
-  status: string;
-  supplierId: string;
-  supplierGroup: SupplierGroup;
-  vatNo: string;
-  phone: string;
-  email: string;
-  address: string;
-  date: string;
-  expectedDate: string;
-  buyer: string;
-  warehouse: string;
-  currency: string;
-  paymentTerms: string;
-  fxRate: number;
-  notes: string;
-  lines: Line[];
-}
-
-function blankLine(_vatPct: number): Line {
-  // Qty and VAT% stay blank (0) until an item is actually picked for this
-  // line — only Disc% defaults to 0 outright, since it has no "unset" state.
-  return { itemId: '', code: '', nameEn: '', unit: '', qty: 0, rate: 0, discPct: 0, vatPct: 0 };
-}
-
-function blankPOForm(docNumber: string, warehouses: string[]): POFormState {
-  return {
-    id: '',
-    docNumber,
-    status: 'Draft',
-    supplierId: '',
-    supplierGroup: 'Local SAR',
-    vatNo: '',
-    phone: '',
-    email: '',
-    address: '',
-    date: todayStr(),
-    expectedDate: '',
-    buyer: '',
-    warehouse: warehouses[0] || 'Main Warehouse',
-    currency: 'SAR',
-    paymentTerms: 'Net 30 Days',
-    fxRate: 3.75,
-    notes: '',
-    lines: [blankLine(15)],
-  };
-}
-
-function poTotals(lines: Line[], supplierGroup: SupplierGroup, fxRate: number): { subtotal: number; discount: number; taxable: number; vat: number; grand: number } {
-  const isRfq = supplierGroup === 'Unpriced RFQ';
-  const fx = supplierGroup === 'Import USD' ? Number(fxRate) || 1 : 1;
-  let subtotal = 0;
-  let discount = 0;
-  let taxable = 0;
-  let vat = 0;
-  if (!isRfq) {
-    lines.forEach((l) => {
-      const qty = Number(l.qty) || 0;
-      const price = (Number(l.rate) || 0) * fx;
-      const discPct = Number(l.discPct) || 0;
-      const vatPct = Number(l.vatPct) || 0;
-      const gross = qty * price;
-      const discAmt = gross * (discPct / 100);
-      const lineTaxable = gross - discAmt;
-      subtotal += gross;
-      discount += discAmt;
-      taxable += lineTaxable;
-      vat += lineTaxable * (vatPct / 100);
-    });
-  }
-  return { subtotal, discount, taxable, vat, grand: taxable + vat };
-}
-
-interface POTabProps {
-  companyId: string;
-  docs: DocRow[];
-  suppliers: SupplierLite[];
-  stockItems: StockItemLite[];
-  warehouses: string[];
-  creditorGroupId: string;
-  reload: () => void;
-}
-
-function POTab({ companyId, docs, suppliers, stockItems, warehouses, creditorGroupId, reload }: POTabProps) {
-  const [modalOpen, setModalOpen] = useState(false);
-  const [supplierQuickOpen, setSupplierQuickOpen] = useState(false);
-  const [supplierQuickEditId, setSupplierQuickEditId] = useState<string | null>(null);
-  const [supplierQuickForm, setSupplierQuickForm] = useState({ code: '', nameEn: '', vatNo: '', crNo: '' });
-
-  const [itemQuickOpen, setItemQuickOpen] = useState(false);
-  const [itemQuickEditId, setItemQuickEditId] = useState<string | null>(null);
-  const [itemQuickLineIdx, setItemQuickLineIdx] = useState<number | null>(null);
-  const [itemQuickForm, setItemQuickForm] = useState({ code: '', nameEn: '', unit: 'PCS', cost: 0, price: 0 });
-  const [form, setForm] = useState<POFormState>(blankPOForm('', warehouses));
-  const [search, setSearch] = useState('');
-  const [saving, setSaving] = useState(false);
-
-  const filtered = useMemo(
-    () => docs.filter((d) => d.doc_number.toLowerCase().includes(search.toLowerCase()) || d.supplier_name.toLowerCase().includes(search.toLowerCase())),
-    [docs, search]
-  );
-
-  function openNew() {
-    setForm(blankPOForm(nextDocNumber(docs, 'PO-'), warehouses));
-    setModalOpen(true);
-  }
-
-  function openExisting(d: DocRow) {
-    const group = (d.supplier_group as SupplierGroup) || (d.currency === 'USD' ? 'Import USD' : 'Local SAR');
-    setForm({
-      id: d.id,
-      docNumber: d.doc_number,
-      status: d.status,
-      supplierId: d.supplier_id || '',
-      supplierGroup: group,
-      vatNo: d.supplier_vat || '',
-      phone: d.supplier_phone || '',
-      email: d.supplier_email || '',
-      address: d.supplier_address || '',
-      date: d.doc_date,
-      expectedDate: d.due_date || '',
-      buyer: d.buyer || '',
-      warehouse: d.warehouse,
-      currency: d.currency,
-      paymentTerms: d.payment_terms || '',
-      fxRate: d.fx_rate || 3.75,
-      notes: d.notes || '',
-      lines: d.lines.length ? d.lines : [blankLine(group === 'Local SAR' ? 15 : 0)],
-    });
-    setModalOpen(true);
-  }
-
-  function closeModal() {
-    setModalOpen(false);
-  }
-
-  function updateLine(idx: number, patch: Partial<Line>) {
-    setForm((f) => ({ ...f, lines: f.lines.map((l, i) => (i === idx ? { ...l, ...patch } : l)) }));
-  }
-
-  function pickItem(idx: number, itemId: string) {
-    const it = stockItems.find((s) => s.id === itemId);
-    const defaultVat = form.supplierGroup === 'Local SAR' ? 15 : 0;
-    updateLine(idx, {
-      itemId,
-      code: it?.code || '',
-      nameEn: it?.nameEn || '',
-      unit: it?.unit || '',
-      rate: it?.cost || 0,
-      // Now that an item is chosen, fill in a sensible Qty and VAT% —
-      // these stay blank (0) on an empty line with no item picked yet.
-      qty: it ? 1 : 0,
-      vatPct: it ? defaultVat : 0,
-    });
-  }
-
-  function addLine() {
-    setForm((f) => ({ ...f, lines: [...f.lines, blankLine(f.supplierGroup === 'Local SAR' ? 15 : 0)] }));
-  }
-
-  function onSupplierGroupChange(group: SupplierGroup) {
-    setForm((f) => ({
-      ...f,
-      supplierGroup: group,
-      currency: group === 'Import USD' ? 'USD' : 'SAR',
-      lines:
-        group === 'Unpriced RFQ'
-          ? f.lines.map((l) => ({ ...l, rate: 0, discPct: 0, vatPct: 0 }))
-          : group === 'Import USD'
-          ? f.lines.map((l) => ({ ...l, vatPct: 0 }))
-          : f.lines.map((l) => ({ ...l, vatPct: l.vatPct || 15 })),
-    }));
-  }
-
-  function pickSupplier(id: string) {
-    const s = suppliers.find((x) => x.id === id);
-    setForm((f) => ({ ...f, supplierId: id, vatNo: s?.vatNo || f.vatNo }));
-  }
-
-  function removeLine(idx: number) {
-    setForm((f) => ({ ...f, lines: f.lines.filter((_, i) => i !== idx) }));
-  }
-
-  function openSupplierQuickNew() {
-    setSupplierQuickEditId(null);
-    setSupplierQuickForm({ code: `SUP-${Date.now().toString().slice(-6)}`, nameEn: '', vatNo: '', crNo: '' });
-    setSupplierQuickOpen(true);
-  }
-
-  function openSupplierQuickEdit(id: string) {
-    const s = suppliers.find((x) => x.id === id);
-    if (!s) return;
-    setSupplierQuickEditId(id);
-    setSupplierQuickForm({ code: s.code, nameEn: s.nameEn, vatNo: s.vatNo, crNo: s.crNo });
-    setSupplierQuickOpen(true);
-  }
-
-  async function saveSupplierQuick() {
-    if (!supabase) return;
-    const nameEn = supplierQuickForm.nameEn.trim();
-    const code = supplierQuickForm.code.trim();
-    if (!nameEn || !code) {
-      window.alert('Please enter a code and name for the supplier.');
-      return;
-    }
-    const payload = {
-      company_id: companyId,
-      code,
-      name_en: nameEn,
-      vat_no: supplierQuickForm.vatNo || null,
-      cr_no: supplierQuickForm.crNo || null,
-      ...(supplierQuickEditId ? {} : { group_id: creditorGroupId || null, drcr: 'Cr' as const }),
-    };
-    if (supplierQuickEditId) {
-      await supabase.from('ledgers').update(payload).eq('id', supplierQuickEditId);
-    } else {
-      const { data } = await supabase.from('ledgers').insert(payload).select('id').single();
-      if (data) setForm((f) => ({ ...f, supplierId: (data as { id: string }).id }));
-    }
-    setSupplierQuickOpen(false);
-    await reload();
-  }
-
-  async function deleteSupplierQuick(id: string) {
-    if (!supabase) return;
-    if (!window.confirm('Delete this supplier? This cannot be undone.')) return;
-    const { error } = await supabase.from('ledgers').delete().eq('id', id);
-    if (error) {
-      window.alert('Could not delete this supplier — it may still be referenced by a document.');
-      return;
-    }
-    if (form.supplierId === id) setForm((f) => ({ ...f, supplierId: '' }));
-    reload();
-  }
-
-  function openItemQuickNew(lineIdx: number) {
-    setItemQuickEditId(null);
-    setItemQuickLineIdx(lineIdx);
-    setItemQuickForm({ code: `ITM-${Date.now().toString().slice(-6)}`, nameEn: '', unit: 'PCS', cost: 0, price: 0 });
-    setItemQuickOpen(true);
-  }
-
-  function openItemQuickEdit(id: string, lineIdx: number) {
-    const it = stockItems.find((s) => s.id === id);
-    if (!it) return;
-    setItemQuickEditId(id);
-    setItemQuickLineIdx(lineIdx);
-    setItemQuickForm({ code: it.code, nameEn: it.nameEn, unit: it.unit, cost: it.cost, price: it.cost });
-    setItemQuickOpen(true);
-  }
-
-  async function saveItemQuick() {
-    if (!supabase) return;
-    const nameEn = itemQuickForm.nameEn.trim();
-    const code = itemQuickForm.code.trim();
-    if (!nameEn || !code) {
-      window.alert('Please enter a code and name for the item.');
-      return;
-    }
-    const payload = {
-      company_id: companyId,
-      code,
-      name_en: nameEn,
-      unit: itemQuickForm.unit || 'PCS',
-      cost: itemQuickForm.cost,
-      price: itemQuickForm.price,
-    };
-    if (itemQuickEditId) {
-      await supabase.from('stock_items').update(payload).eq('id', itemQuickEditId);
-      if (itemQuickLineIdx !== null) updateLine(itemQuickLineIdx, { code, nameEn, unit: payload.unit });
-    } else {
-      const { data } = await supabase.from('stock_items').insert(payload).select('id').single();
-      const newId = data ? (data as { id: string }).id : null;
-      if (newId) {
-        // Auto-create a default godown row so the item is visible in stock
-        // listings/pickers immediately, rather than only gaining one once a
-        // GRN is eventually posted against it (mirrors Import Data / Business
-        // Master's own "+ New Item" flow).
-        await supabase.from('stock_item_godowns').insert({
-          stock_item_id: newId,
-          name: 'Main Warehouse',
-          batch: null,
-          expiry: null,
-          qty: 0,
-          rate: payload.cost,
-        });
-      }
-      if (newId && itemQuickLineIdx !== null) {
-        updateLine(itemQuickLineIdx, { itemId: newId, code, nameEn, unit: payload.unit, rate: payload.cost });
-      }
-    }
-    setItemQuickOpen(false);
-    await reload();
-  }
-
-  async function deleteItemQuick(id: string) {
-    if (!supabase) return;
-    if (!window.confirm('Delete this stock item? This cannot be undone.')) return;
-    const { error } = await supabase.from('stock_items').delete().eq('id', id);
-    if (error) {
-      window.alert('Could not delete this item — it may still be referenced by a document.');
-      return;
-    }
-    setForm((f) => ({ ...f, lines: f.lines.map((l) => (l.itemId === id ? { ...l, itemId: '', code: '', nameEn: '', unit: '' } : l)) }));
-    reload();
-  }
-
-  const editable = form.status === 'Draft';
-  const totals = poTotals(form.lines, form.supplierGroup, form.fxRate);
-  const isRfq = form.supplierGroup === 'Unpriced RFQ';
-  const isImport = form.supplierGroup === 'Import USD';
-
-  async function save(nextStatus?: string) {
-    if (!supabase) return;
-    const supplier = suppliers.find((s) => s.id === form.supplierId);
-    if (!supplier) {
-      window.alert('Please select a supplier.');
-      return;
-    }
-    const validLines = form.lines.filter((l) => l.itemId && Number(l.qty) > 0);
-    if (!validLines.length) {
-      window.alert('Please add at least one line with an item and quantity.');
-      return;
-    }
-    setSaving(true);
-    const t = poTotals(validLines, form.supplierGroup, form.fxRate);
-    const payload = {
-      company_id: companyId,
-      doc_type: 'purchase_order' as DocType,
-      doc_number: form.docNumber,
-      status: nextStatus || form.status,
-      supplier_id: supplier.id,
-      supplier_name: supplier.nameEn,
-      supplier_vat: form.vatNo || supplier.vatNo || null,
-      supplier_cr: supplier.crNo || null,
-      supplier_group: form.supplierGroup,
-      supplier_phone: form.phone || null,
-      supplier_email: form.email || null,
-      supplier_address: form.address || null,
-      buyer: form.buyer || null,
-      fx_rate: isImport ? form.fxRate : 1,
-      doc_date: form.date,
-      due_date: form.expectedDate || null,
-      warehouse: form.warehouse,
-      currency: form.currency,
-      payment_terms: form.paymentTerms || null,
-      notes: form.notes || null,
-      lines: validLines,
-      subtotal: t.subtotal,
-      discount_total: t.discount,
-      vat_total: t.vat,
-      grand_total: t.grand,
-    };
-    if (form.id) {
-      await supabase.from('purchase_documents').update(payload).eq('id', form.id);
-    } else {
-      await supabase.from('purchase_documents').insert(payload);
-    }
-    setSaving(false);
-    setModalOpen(false);
-    reload();
-  }
-
-  async function cancelPO() {
-    if (!supabase || !form.id) return;
-    if (!window.confirm(`Cancel ${form.docNumber}?`)) return;
-    await supabase.from('purchase_documents').update({ status: 'Cancelled' }).eq('id', form.id);
-    setModalOpen(false);
-    reload();
-  }
-
-  async function deletePO(d: DocRow) {
-    if (!supabase) return;
-    if (!window.confirm(`Delete draft ${d.doc_number}?`)) return;
-    await supabase.from('purchase_documents').delete().eq('id', d.id);
-    reload();
-  }
-
-  return (
-    <div className="pur-workspace">
-      <div className="pur-sec-box pur-dir-box">
-        <div className="pur-sec-head">
-          <span>Purchase Orders · {filtered.length}</span>
-          <button type="button" className="pur-btn pur-primary" onClick={openNew}>
-            + New Purchase Order
-          </button>
-        </div>
-        <div className="pur-filter-row">
-          <input className="pur-u-in" placeholder="Search PO number or supplier…" value={search} onChange={(e) => setSearch(e.target.value)} />
-        </div>
-        <div className="pur-dir-table-wrap">
-          <table className="pur-l-table">
-            <thead>
-              <tr>
-                <th>PO No</th>
-                <th className="pur-col-supplier">Supplier</th>
-                <th>Date</th>
-                <th>Warehouse</th>
-                <th>Items</th>
-                <th className="pur-text-right">Grand Total</th>
-                <th>Status</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((d) => (
-                <tr key={d.id} className="pur-row" onClick={() => openExisting(d)}>
-                  <td>{d.doc_number}</td>
-                  <td className="pur-col-supplier">{d.supplier_name}</td>
-                  <td>{d.doc_date}</td>
-                  <td>{d.warehouse}</td>
-                  <td>{d.lines.length}</td>
-                  <td className="pur-text-right">{fmt(d.grand_total)}</td>
-                  <td><StatusBadge status={d.status} /></td>
-                  <td className="pur-row-actions" onClick={(e) => e.stopPropagation()}>
-                    {d.status === 'Draft' && (
-                      <button type="button" className="pur-del-btn" onClick={() => deletePO(d)} title="Delete draft">
-                        <i className="fa-solid fa-trash" />
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-              {!filtered.length && (
-                <tr>
-                  <td colSpan={8} style={{ textAlign: 'center', color: 'var(--pur-muted)', padding: '14px' }}>No purchase orders yet.</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {modalOpen && (
-        <div className="pur-modal-bg" onClick={(e) => e.target === e.currentTarget && closeModal()}>
-          <div className="pur-modal-box pur-po-box">
-            <div className="pur-modal-head">
-              <span>
-                Purchase Order Input Form <span className="pur-ar">نموذج إدخال أمر الشراء</span>
-                {form.id ? ` · ${form.docNumber}` : ''}
-              </span>
-              <button type="button" className="pur-modal-close" onClick={closeModal}>✕</button>
-            </div>
-            <div className="pur-modal-body">
-              <div className="pur-po-grid-2">
-                {/* 1. Supplier Details */}
-                <div className="pur-sec-box">
-                  <div className="pur-sec-head">
-                    <span>1. Supplier Details (Sundry Creditors)</span>
-                    <span className="pur-ar">بيانات المورد</span>
-                  </div>
-                  <div className="pur-sec-body">
-                    <div className="pur-grid-2">
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>Supplier Name *</span><span className="pur-ar">اسم المورد</span></label>
-                        <ManagedDropdown
-                          value={form.supplierId}
-                          options={suppliers.map((s) => ({ id: s.id, label: s.nameEn, sublabel: s.code }))}
-                          placeholder="Select supplier…"
-                          onChange={pickSupplier}
-                          onAddNew={editable ? openSupplierQuickNew : undefined}
-                          addLabel="+ Add New Supplier"
-                          onEdit={editable ? openSupplierQuickEdit : undefined}
-                          onDelete={editable ? deleteSupplierQuick : undefined}
-                          disabled={!editable}
-                          underlineClass="pur-u-in"
-                        />
-                      </div>
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>Supplier Group / Type</span><span className="pur-ar">تصنيف المورد</span></label>
-                        <select
-                          className="pur-u-sel"
-                          value={form.supplierGroup}
-                          disabled={!editable}
-                          onChange={(e) => onSupplierGroupChange(e.target.value as SupplierGroup)}
-                        >
-                          <option value="Local SAR">Local Supplier (SAR + VAT)</option>
-                          <option value="Import USD">Import Supplier (USD → SAR FX)</option>
-                          <option value="Unpriced RFQ">Unpriced PO / RFQ (TBD)</option>
-                        </select>
-                      </div>
-                    </div>
-                    <div className="pur-grid-3">
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>VAT No. (15-Digit)</span><span className="pur-ar">الرقم الضريبي</span></label>
-                        <input className="pur-u-in" maxLength={15} value={form.vatNo} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, vatNo: e.target.value }))} />
-                      </div>
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>Contact Phone</span><span className="pur-ar">الهاتف</span></label>
-                        <input className="pur-u-in" value={form.phone} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} />
-                      </div>
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>Email</span><span className="pur-ar">البريد</span></label>
-                        <input type="email" className="pur-u-in" value={form.email} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))} />
-                      </div>
-                    </div>
-                    <div className="pur-f-grp">
-                      <label className="pur-f-lbl"><span>Supplier / Delivery Address</span><span className="pur-ar">العنوان</span></label>
-                      <input className="pur-u-in" value={form.address} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))} />
-                    </div>
-                  </div>
-                </div>
-
-                {/* 2. PO Header, Currency & Delivery Terms */}
-                <div className="pur-sec-box">
-                  <div className="pur-sec-head">
-                    <span>2. PO Header, Currency &amp; Delivery Terms</span>
-                    <span className="pur-ar">بيانات الأمر والشروط</span>
-                  </div>
-                  <div className="pur-sec-body">
-                    <div className="pur-grid-3">
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>PO Number *</span><span className="pur-ar">رقم الأمر</span></label>
-                        <input className="pur-u-in pur-po-number" value={form.docNumber} disabled />
-                      </div>
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>PO Date *</span><span className="pur-ar">تاريخ الأمر</span></label>
-                        <input type="date" className="pur-u-in" value={form.date} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))} />
-                      </div>
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>Expected Date</span><span className="pur-ar">التاريخ المتوقع</span></label>
-                        <input type="date" className="pur-u-in" value={form.expectedDate} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, expectedDate: e.target.value }))} />
-                      </div>
-                    </div>
-                    <div className="pur-grid-3">
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>Buyer / Employee</span><span className="pur-ar">المشتري</span></label>
-                        <input className="pur-u-in" value={form.buyer} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, buyer: e.target.value }))} />
-                      </div>
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>Ship To / Godown</span><span className="pur-ar">المستودع</span></label>
-                        <input className="pur-u-in" list="pur-warehouses" value={form.warehouse} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, warehouse: e.target.value }))} />
-                        <datalist id="pur-warehouses">
-                          {warehouses.map((w) => <option key={w} value={w} />)}
-                        </datalist>
-                      </div>
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>Payment Terms</span><span className="pur-ar">شروط الدفع</span></label>
-                        <input className="pur-u-in" value={form.paymentTerms} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, paymentTerms: e.target.value }))} />
-                      </div>
-                    </div>
-                    {isImport && (
-                      <div className="pur-grid-2">
-                        <div className="pur-f-grp">
-                          <label className="pur-f-lbl"><span>PO Currency</span><span className="pur-ar">العملة</span></label>
-                          <input className="pur-u-in pur-po-fx" value={form.currency} disabled />
-                        </div>
-                        <div className="pur-f-grp">
-                          <label className="pur-f-lbl"><span>FX Rate (1 USD = SAR)</span><span className="pur-ar">سعر الصرف</span></label>
-                          <input type="number" className="pur-u-in pur-po-fx" step="0.0001" value={form.fxRate} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, fxRate: Number(e.target.value) || 0 }))} />
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* 3. Line Items */}
-              <div className="pur-sec-box">
-                <div className="pur-sec-head">
-                  <span>3. Purchase Order Line Items</span>
-                  {editable && (
-                    <button type="button" className="pur-btn pur-primary pur-xs" onClick={addLine}>+ Add Item Row</button>
-                  )}
-                </div>
-                <div className="pur-lines-table-wrap">
-                  <table className="pur-lines-table pur-lines-table-po">
-                    <colgroup>
-                      <col style={{ width: '3%' }} />
-                      <col style={{ width: '9%' }} />
-                      <col style={{ width: '23%' }} />
-                      <col style={{ width: '5%' }} />
-                      <col style={{ width: '6%' }} />
-                      <col style={{ width: '9%' }} />
-                      <col style={{ width: '6%' }} />
-                      <col style={{ width: '10%' }} />
-                      <col style={{ width: '6%' }} />
-                      <col style={{ width: '10%' }} />
-                      <col style={{ width: '10%' }} />
-                      {editable && <col style={{ width: '3%' }} />}
-                    </colgroup>
-                    <thead>
-                      <tr>
-                        <th>#</th>
-                        <th>Code / SKU</th>
-                        <th>Item Description</th>
-                        <th>Unit</th>
-                        <th>Qty</th>
-                        <th>Price</th>
-                        <th>Disc%</th>
-                        <th>Taxable</th>
-                        <th>VAT%</th>
-                        <th>VAT Amt</th>
-                        <th>Line Total</th>
-                        {editable && <th></th>}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {form.lines.map((l, idx) => {
-                        const fx = isImport ? Number(form.fxRate) || 1 : 1;
-                        const price = (Number(l.rate) || 0) * fx;
-                        const gross = (Number(l.qty) || 0) * price;
-                        const discAmt = gross * ((Number(l.discPct) || 0) / 100);
-                        const lineTaxable = gross - discAmt;
-                        const vatAmt = isRfq ? 0 : lineTaxable * ((Number(l.vatPct) || 0) / 100);
-                        return (
-                          <tr key={idx}>
-                            <td className="pur-text-center">{idx + 1}</td>
-                            <td className="pur-po-code">{l.code || '—'}</td>
-                            <td>
-                              <ManagedDropdown
-                                value={l.itemId}
-                                options={stockItems.map((it) => ({ id: it.id, label: it.nameEn, sublabel: it.code }))}
-                                placeholder="Select item…"
-                                onChange={(id) => pickItem(idx, id)}
-                                onAddNew={editable ? () => openItemQuickNew(idx) : undefined}
-                                addLabel="+ Add New Item"
-                                onEdit={editable ? (id) => openItemQuickEdit(id, idx) : undefined}
-                                onDelete={editable ? deleteItemQuick : undefined}
-                                disabled={!editable}
-                                underlineClass="pur-u-in"
-                              />
-                            </td>
-                            <td className="pur-text-center">{l.unit}</td>
-                            <td>
-                              <input type="number" className="pur-u-in" min={0} step="0.01" value={l.itemId ? l.qty : ''} placeholder="—" disabled={!editable || !l.itemId} onChange={(e) => updateLine(idx, { qty: Number(e.target.value) })} />
-                            </td>
-                            <td>
-                              <input type="number" className="pur-u-in" min={0} step="0.01" value={l.itemId ? l.rate : ''} placeholder="—" disabled={!editable || isRfq || !l.itemId} onChange={(e) => updateLine(idx, { rate: Number(e.target.value) })} />
-                            </td>
-                            <td>
-                              <input type="number" className="pur-u-in" min={0} step="0.5" value={l.itemId ? (l.discPct ?? 0) : ''} placeholder="—" disabled={!editable || isRfq || !l.itemId} onChange={(e) => updateLine(idx, { discPct: Number(e.target.value) })} />
-                            </td>
-                            <td className="pur-text-right">{isRfq ? 'TBD' : fmt(lineTaxable)}</td>
-                            <td>
-                              <input type="number" className="pur-u-in" min={0} step="1" value={l.itemId ? l.vatPct : ''} placeholder="—" disabled={!editable || isRfq || !l.itemId} onChange={(e) => updateLine(idx, { vatPct: Number(e.target.value) })} />
-                            </td>
-                            <td className="pur-text-right">{isRfq ? 'TBD' : fmt(vatAmt)}</td>
-                            <td className="pur-text-right pur-po-line-total">{isRfq ? 'TBD' : fmt(lineTaxable + vatAmt)}</td>
-                            {editable && (
-                              <td className="pur-text-center">
-                                <button type="button" className="pur-line-del" onClick={() => removeLine(idx)}><i className="fa-solid fa-xmark" /></button>
-                              </td>
-                            )}
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              {/* 4. Notes & Order Summary */}
-              <div className="pur-po-bottom-grid">
-                <div className="pur-sec-box">
-                  <div className="pur-sec-head">
-                    <span>4. Delivery Notes &amp; Instructions</span>
-                    <span className="pur-ar">ملاحظات وتعليمات التسليم</span>
-                  </div>
-                  <div className="pur-sec-body">
-                    <div className="pur-f-grp">
-                      <label className="pur-f-lbl"><span>Remarks / Special Instructions</span><span className="pur-ar">ملاحظات</span></label>
-                      <textarea className="pur-u-ta" rows={3} value={form.notes} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))} />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="pur-sum-box">
-                  <div className="pur-sum-row"><span>Subtotal:</span><span>{isRfq ? 'TBD' : `${form.currency} ${fmt(totals.subtotal)}`}</span></div>
-                  <div className="pur-sum-row"><span>Discount:</span><span>{isRfq ? 'TBD' : `${form.currency} ${fmt(totals.discount)}`}</span></div>
-                  <div className="pur-sum-row"><span>Taxable Amount:</span><span>{isRfq ? 'TBD' : `${form.currency} ${fmt(totals.taxable)}`}</span></div>
-                  <div className="pur-sum-row"><span>VAT:</span><span>{isRfq ? 'TBD' : `${form.currency} ${fmt(totals.vat)}`}</span></div>
-                  <div className="pur-sum-row pur-total"><span>PO Total:</span><span>{isRfq ? 'TBD' : `${form.currency} ${fmt(totals.grand)}`}</span></div>
-                </div>
-              </div>
-            </div>
-            <div className="pur-modal-foot">
-              <span className="pur-badge pur-badge-draft">{form.status}</span>
-              <div style={{ display: 'flex', gap: 6 }}>
-                {(form.status === 'Draft' || form.status === 'Approved') && form.id && (
-                  <button type="button" className="pur-btn pur-danger" onClick={cancelPO} disabled={saving}>Cancel PO</button>
-                )}
-                <button type="button" className="pur-btn" onClick={closeModal}>Close</button>
-                {editable && (
-                  <>
-                    <button type="button" className="pur-btn" onClick={() => save('Draft')} disabled={saving}>Save Draft</button>
-                    <button type="button" className="pur-btn pur-primary" onClick={() => save('Approved')} disabled={saving}>Approve PO</button>
-                  </>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {supplierQuickOpen && (
-        <div className="pur-modal-bg" style={{ zIndex: 1100 }} onClick={(e) => e.target === e.currentTarget && setSupplierQuickOpen(false)}>
-          <div className="pur-modal-box" style={{ width: 440 }}>
-            <div className="pur-modal-head">
-              <span>{supplierQuickEditId ? 'Edit Supplier' : 'New Supplier'}</span>
-              <button type="button" className="pur-modal-close" onClick={() => setSupplierQuickOpen(false)}>✕</button>
-            </div>
-            <div className="pur-modal-body">
-              <div className="pur-grid-2">
-                <div className="pur-f-grp">
-                  <label className="pur-f-lbl">Code</label>
-                  <input className="pur-u-in" value={supplierQuickForm.code} onChange={(e) => setSupplierQuickForm((f) => ({ ...f, code: e.target.value }))} />
-                </div>
-                <div className="pur-f-grp">
-                  <label className="pur-f-lbl">Name</label>
-                  <input className="pur-u-in" value={supplierQuickForm.nameEn} onChange={(e) => setSupplierQuickForm((f) => ({ ...f, nameEn: e.target.value }))} />
-                </div>
-                <div className="pur-f-grp">
-                  <label className="pur-f-lbl">VAT No</label>
-                  <input className="pur-u-in" value={supplierQuickForm.vatNo} onChange={(e) => setSupplierQuickForm((f) => ({ ...f, vatNo: e.target.value }))} />
-                </div>
-                <div className="pur-f-grp">
-                  <label className="pur-f-lbl">CR No</label>
-                  <input className="pur-u-in" value={supplierQuickForm.crNo} onChange={(e) => setSupplierQuickForm((f) => ({ ...f, crNo: e.target.value }))} />
-                </div>
-              </div>
-            </div>
-            <div className="pur-modal-foot">
-              <span>Full supplier details can be managed in Business Masters</span>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button type="button" className="pur-btn" onClick={() => setSupplierQuickOpen(false)}>Cancel</button>
-                <button type="button" className="pur-btn pur-primary" onClick={saveSupplierQuick}>Save Supplier</button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {itemQuickOpen && (
-        <div className="pur-modal-bg" style={{ zIndex: 1100 }} onClick={(e) => e.target === e.currentTarget && setItemQuickOpen(false)}>
-          <div className="pur-modal-box" style={{ width: 440 }}>
-            <div className="pur-modal-head">
-              <span>{itemQuickEditId ? 'Edit Stock Item' : 'New Stock Item'}</span>
-              <button type="button" className="pur-modal-close" onClick={() => setItemQuickOpen(false)}>✕</button>
-            </div>
-            <div className="pur-modal-body">
-              <div className="pur-grid-2">
-                <div className="pur-f-grp">
-                  <label className="pur-f-lbl">Code</label>
-                  <input className="pur-u-in" value={itemQuickForm.code} onChange={(e) => setItemQuickForm((f) => ({ ...f, code: e.target.value }))} />
-                </div>
-                <div className="pur-f-grp">
-                  <label className="pur-f-lbl">Name</label>
-                  <input className="pur-u-in" value={itemQuickForm.nameEn} onChange={(e) => setItemQuickForm((f) => ({ ...f, nameEn: e.target.value }))} />
-                </div>
-                <div className="pur-f-grp">
-                  <label className="pur-f-lbl">Unit</label>
-                  <input className="pur-u-in" value={itemQuickForm.unit} onChange={(e) => setItemQuickForm((f) => ({ ...f, unit: e.target.value }))} />
-                </div>
-                <div className="pur-f-grp">
-                  <label className="pur-f-lbl">Cost</label>
-                  <input type="number" className="pur-u-in" step="0.01" value={itemQuickForm.cost} onChange={(e) => setItemQuickForm((f) => ({ ...f, cost: Number(e.target.value) }))} />
-                </div>
-              </div>
-            </div>
-            <div className="pur-modal-foot">
-              <span>Full item details can be managed in Business Masters</span>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button type="button" className="pur-btn" onClick={() => setItemQuickOpen(false)}>Cancel</button>
-                <button type="button" className="pur-btn pur-primary" onClick={saveItemQuick}>Save Item</button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/* ───────────────────────── Goods In Transit Tab ───────────────────────── */
-
-type TransitStatus = 'In Transit' | 'Customs Clearance' | 'Arrived at Port';
-
-interface GITFormState {
-  id: string;
-  docNumber: string;
-  originId: string;
-  originNumber: string;
-  supplierId: string;
-  supplierName: string;
-  warehouse: string;
-  lines: Line[];
-  orderConfirmationDate: string;
-  loadingDate: string;
-  shippedDate: string;
-  carrier: string;
-  trackingNo: string;
-  route: string;
-  expectedArrivalDate: string;
-  actualArrivalDate: string;
-  transitStatus: TransitStatus;
-  freightAmount: number;
-  notes: string;
-}
-
-function blankGITForm(docNumber: string): GITFormState {
-  return {
-    id: '',
-    docNumber,
-    originId: '',
-    originNumber: '',
-    supplierId: '',
-    supplierName: '',
-    warehouse: '',
-    lines: [],
-    orderConfirmationDate: '',
-    loadingDate: '',
-    shippedDate: '',
-    carrier: '',
-    trackingNo: '',
-    route: '',
-    expectedArrivalDate: '',
-    actualArrivalDate: '',
-    transitStatus: 'In Transit',
-    freightAmount: 0,
-    notes: '',
-  };
-}
-
-interface GITTabProps {
-  companyId: string;
-  docs: DocRow[];
-  approvedPOs: DocRow[];
-  reload: () => void;
-}
-
-function GITTab({ companyId, docs, approvedPOs, reload }: GITTabProps) {
-  const [modalOpen, setModalOpen] = useState(false);
-  const [form, setForm] = useState<GITFormState>(blankGITForm(''));
-  const [saving, setSaving] = useState(false);
-
-  function openNew() {
-    setForm(blankGITForm(nextDocNumber(docs, 'GIT-')));
-    setModalOpen(true);
-  }
-
-  function openExisting(d: DocRow) {
-    setForm({
-      id: d.id,
-      docNumber: d.doc_number,
-      originId: d.origin_id || '',
-      originNumber: d.origin_number || '',
-      supplierId: d.supplier_id || '',
-      supplierName: d.supplier_name,
-      warehouse: d.warehouse,
-      lines: d.lines,
-      orderConfirmationDate: d.order_confirmation_date || '',
-      loadingDate: d.loading_date || '',
-      shippedDate: d.shipped_date || '',
-      carrier: d.carrier || '',
-      trackingNo: d.tracking_no || '',
-      route: d.transit_route || '',
-      expectedArrivalDate: d.expected_arrival_date || '',
-      actualArrivalDate: d.actual_arrival_date || '',
-      transitStatus: (d.status as TransitStatus) || 'In Transit',
-      freightAmount: d.freight_amount || 0,
-      notes: d.notes || '',
-    });
-    setModalOpen(true);
-  }
-
-  function pickPO(poId: string) {
-    const po = approvedPOs.find((p) => p.id === poId);
-    if (!po) {
-      setForm((f) => ({ ...f, originId: '', originNumber: '', supplierId: '', supplierName: '', warehouse: '', lines: [] }));
-      return;
-    }
-    setForm((f) => ({
-      ...f,
-      originId: po.id,
-      originNumber: po.doc_number,
-      supplierId: po.supplier_id || '',
-      supplierName: po.supplier_name,
-      warehouse: po.warehouse,
-      lines: po.lines.map((l) => ({ ...l })),
-    }));
-  }
-
-  function updateLine(idx: number, patch: Partial<Line>) {
-    setForm((f) => ({ ...f, lines: f.lines.map((l, i) => (i === idx ? { ...l, ...patch } : l)) }));
-  }
-
-  function removeLine(idx: number) {
-    setForm((f) => ({ ...f, lines: f.lines.filter((_, i) => i !== idx) }));
-  }
-
-  const goodsValue = form.lines.reduce((s, l) => s + (Number(l.qty) || 0) * (Number(l.rate) || 0), 0);
-  const totalTransitValue = goodsValue + (Number(form.freightAmount) || 0);
-
-  async function save() {
-    if (!supabase) return;
-    if (!form.originId) {
-      window.alert('Please select the Purchase Order this shipment is for.');
-      return;
-    }
-    setSaving(true);
-    const payload = {
-      company_id: companyId,
-      doc_type: 'goods_in_transit' as DocType,
-      doc_number: form.docNumber,
-      status: form.transitStatus,
-      origin_id: form.originId,
-      origin_number: form.originNumber,
-      supplier_id: form.supplierId || null,
-      supplier_name: form.supplierName,
-      doc_date: todayStr(),
-      warehouse: form.warehouse,
-      lines: form.lines,
-      order_confirmation_date: form.orderConfirmationDate || null,
-      loading_date: form.loadingDate || null,
-      shipped_date: form.shippedDate || null,
-      carrier: form.carrier || null,
-      tracking_no: form.trackingNo || null,
-      transit_route: form.route || null,
-      expected_arrival_date: form.expectedArrivalDate || null,
-      actual_arrival_date: form.transitStatus === 'Arrived at Port' ? form.actualArrivalDate || todayStr() : form.actualArrivalDate || null,
-      freight_amount: form.freightAmount || 0,
-      notes: form.notes || null,
-    };
-    if (form.id) {
-      await supabase.from('purchase_documents').update(payload).eq('id', form.id);
-    } else {
-      await supabase.from('purchase_documents').insert(payload);
-    }
-    setSaving(false);
-    setModalOpen(false);
-    reload();
-  }
-
-  async function removeGIT(d: DocRow) {
-    if (!supabase) return;
-    if (!window.confirm(`Delete ${d.doc_number}?`)) return;
-    await supabase.from('purchase_documents').delete().eq('id', d.id);
-    reload();
-  }
-
-  return (
-    <div className="pur-workspace">
-      <div className="pur-sec-box pur-dir-box">
-        <div className="pur-sec-head">
-          <span>Goods In Transit · {docs.length}</span>
-          <button type="button" className="pur-btn pur-primary" onClick={openNew}>
-            + New Shipment
-          </button>
-        </div>
-        <div className="pur-dir-table-wrap">
-          <table className="pur-l-table">
-            <thead>
-              <tr>
-                <th>GIT No</th>
-                <th>PO Ref</th>
-                <th className="pur-col-supplier">Supplier</th>
-                <th>Carrier</th>
-                <th>ETA Date</th>
-                <th>Status</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {docs.map((d) => (
-                <tr key={d.id} className="pur-row" onClick={() => openExisting(d)}>
-                  <td>{d.doc_number}</td>
-                  <td>{d.origin_number}</td>
-                  <td className="pur-col-supplier">{d.supplier_name}</td>
-                  <td>{d.carrier || '—'}</td>
-                  <td>{d.expected_arrival_date || '—'}</td>
-                  <td><StatusBadge status={d.status} /></td>
-                  <td className="pur-row-actions" onClick={(e) => e.stopPropagation()}>
-                    <button type="button" className="pur-del-btn" onClick={() => removeGIT(d)} title="Delete">
-                      <i className="fa-solid fa-trash" />
-                    </button>
-                  </td>
-                </tr>
-              ))}
-              {!docs.length && (
-                <tr>
-                  <td colSpan={7} style={{ textAlign: 'center', color: 'var(--pur-muted)', padding: '14px' }}>No shipments tracked yet.</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {modalOpen && (
-        <div className="pur-modal-bg" onClick={(e) => e.target === e.currentTarget && setModalOpen(false)}>
-          <div className="pur-modal-box pur-po-box">
-            <div className="pur-modal-head">
-              <span>
-                Goods In Transit <span className="pur-ar">بضاعة في الطريق</span>
-                {form.id ? ` · ${form.docNumber}` : ''}
-              </span>
-              <button type="button" className="pur-modal-close" onClick={() => setModalOpen(false)}>✕</button>
-            </div>
-            <div className="pur-modal-body">
-              <div className="pur-po-grid-2">
-                <div className="pur-sec-box">
-                  <div className="pur-sec-head">
-                    <span>Shipment &amp; Supplier Details</span>
-                    <span className="pur-ar">بيانات الشحنة والمورد</span>
-                  </div>
-                  <div className="pur-sec-body">
-                    <div className="pur-grid-2">
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>Supplier Name *</span><span className="pur-ar">اسم المورد</span></label>
-                        <input className="pur-u-in" value={form.supplierName} disabled />
-                      </div>
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>Source PO Ref</span><span className="pur-ar">مرجع أمر الشراء</span></label>
-                        <select className="pur-u-sel pur-po-number" value={form.originId} disabled={!!form.id} onChange={(e) => pickPO(e.target.value)}>
-                          <option value="">Select Approved PO…</option>
-                          {approvedPOs.map((p) => (
-                            <option key={p.id} value={p.id}>{p.doc_number} · {p.supplier_name}</option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-                    <div className="pur-grid-3">
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>Carrier / Vessel / Truck</span><span className="pur-ar">الناقل</span></label>
-                        <input className="pur-u-in" value={form.carrier} onChange={(e) => setForm((f) => ({ ...f, carrier: e.target.value }))} />
-                      </div>
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>B/L or Waybill No.</span><span className="pur-ar">رقم البوليصة</span></label>
-                        <input className="pur-u-in" value={form.trackingNo} onChange={(e) => setForm((f) => ({ ...f, trackingNo: e.target.value }))} />
-                      </div>
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>Destination Godown</span><span className="pur-ar">المستودع</span></label>
-                        <input className="pur-u-in" value={form.warehouse} disabled />
-                      </div>
-                    </div>
-                    <div className="pur-f-grp">
-                      <label className="pur-f-lbl"><span>Port / Transit Route</span><span className="pur-ar">مسار الشحن</span></label>
-                      <input className="pur-u-in" value={form.route} onChange={(e) => setForm((f) => ({ ...f, route: e.target.value }))} />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="pur-sec-box">
-                  <div className="pur-sec-head">
-                    <span>GIT Tracking &amp; ETA</span>
-                    <span className="pur-ar">متابعة الشحنة والوصول</span>
-                  </div>
-                  <div className="pur-sec-body">
-                    <div className="pur-grid-3">
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>GIT Number *</span><span className="pur-ar">رقم الشحنة</span></label>
-                        <input className="pur-u-in pur-po-number" value={form.docNumber} disabled />
-                      </div>
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>Dispatch Date</span><span className="pur-ar">تاريخ الشحن</span></label>
-                        <input type="date" className="pur-u-in" value={form.shippedDate} onChange={(e) => setForm((f) => ({ ...f, shippedDate: e.target.value }))} />
-                      </div>
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>ETA Date</span><span className="pur-ar">موعد الوصول</span></label>
-                        <input type="date" className="pur-u-in" value={form.expectedArrivalDate} onChange={(e) => setForm((f) => ({ ...f, expectedArrivalDate: e.target.value }))} />
-                      </div>
-                    </div>
-                    <div className="pur-grid-2">
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>Transit Status</span><span className="pur-ar">الحالة</span></label>
-                        <select className="pur-u-sel" value={form.transitStatus} onChange={(e) => setForm((f) => ({ ...f, transitStatus: e.target.value as TransitStatus }))}>
-                          <option value="In Transit">In Transit</option>
-                          <option value="Customs Clearance">Customs Clearance</option>
-                          <option value="Arrived at Port">Arrived at Port</option>
-                        </select>
-                      </div>
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>Freight / Insurance (SAR)</span><span className="pur-ar">الشحن والتأمين</span></label>
-                        <input type="number" className="pur-u-in" step="0.01" value={form.freightAmount} onChange={(e) => setForm((f) => ({ ...f, freightAmount: Number(e.target.value) || 0 }))} />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="pur-sec-box">
-                <div className="pur-sec-head"><span>Goods in Transit Line Items</span></div>
-                <div className="pur-lines-table-wrap">
-                  <table className="pur-lines-table">
-                    <thead>
-                      <tr>
-                        <th>#</th>
-                        <th>Code</th>
-                        <th>Description</th>
-                        <th>Unit</th>
-                        <th>Shipped Qty</th>
-                        <th>Unit Cost</th>
-                        <th>Transit Value</th>
-                        <th>Line ETA</th>
-                        <th></th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {form.lines.map((l, idx) => (
-                        <tr key={idx}>
-                          <td className="pur-text-center">{idx + 1}</td>
-                          <td className="pur-po-code">{l.code}</td>
-                          <td>{l.nameEn}</td>
-                          <td className="pur-text-center">{l.unit}</td>
-                          <td>
-                            <input type="number" className="pur-u-in" min={0} step="0.01" value={l.qty} onChange={(e) => updateLine(idx, { qty: Number(e.target.value) })} />
-                          </td>
-                          <td>
-                            <input type="number" className="pur-u-in" min={0} step="0.01" value={l.rate} onChange={(e) => updateLine(idx, { rate: Number(e.target.value) })} />
-                          </td>
-                          <td className="pur-text-right pur-po-line-total">{fmt((Number(l.qty) || 0) * (Number(l.rate) || 0))}</td>
-                          <td>
-                            <input type="date" className="pur-u-in" value={l.lineEta || ''} onChange={(e) => updateLine(idx, { lineEta: e.target.value })} />
-                          </td>
-                          <td className="pur-text-center">
-                            <button type="button" className="pur-line-del" onClick={() => removeLine(idx)}><i className="fa-solid fa-xmark" /></button>
-                          </td>
-                        </tr>
-                      ))}
-                      {!form.lines.length && (
-                        <tr><td colSpan={9} style={{ textAlign: 'center', color: 'var(--pur-muted)' }}>Select a Purchase Order above.</td></tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              <div className="pur-po-bottom-grid">
-                <div className="pur-sec-box">
-                  <div className="pur-sec-head">
-                    <span>Transit Notes</span>
-                    <span className="pur-ar">ملاحظات الشحن</span>
-                  </div>
-                  <div className="pur-sec-body">
-                    <div className="pur-f-grp">
-                      <label className="pur-f-lbl"><span>Customs / Clearance Remarks</span></label>
-                      <textarea className="pur-u-ta" rows={3} value={form.notes} onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))} />
-                    </div>
-                  </div>
-                </div>
-                <div className="pur-sum-box">
-                  <div className="pur-sum-row"><span>Goods in Transit Value:</span><span>SAR {fmt(goodsValue)}</span></div>
-                  <div className="pur-sum-row"><span>Freight &amp; Insurance:</span><span>SAR {fmt(form.freightAmount)}</span></div>
-                  <div className="pur-sum-row pur-total"><span>Total Transit Value:</span><span>SAR {fmt(totalTransitValue)}</span></div>
-                </div>
-              </div>
-            </div>
-            <div className="pur-modal-foot">
-              <span>Visibility only — never affects Stock on Hand</span>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button type="button" className="pur-btn" onClick={() => setModalOpen(false)}>Close</button>
-                <button type="button" className="pur-btn pur-primary" onClick={save} disabled={saving}>Save</button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/* ───────────────────────── GRN Tab ───────────────────────── */
-
-type InspectionStatus = 'Accepted to Stock' | 'Partial Receipt' | 'QC Hold';
-
-interface GRNFormState {
-  id: string;
-  docNumber: string;
-  docDate: string;
-  originId: string;
-  originNumber: string;
-  supplierId: string;
-  supplierName: string;
-  supplierDnNo: string;
-  warehouse: string;
-  receivedBy: string;
-  gateRef: string;
-  costCenter: string;
-  inspectionStatus: InspectionStatus;
-  notes: string;
-  lines: Line[];
-  status: string;
-}
-
-function blankGRNForm(docNumber: string): GRNFormState {
-  return {
-    id: '',
-    docNumber,
-    docDate: todayStr(),
-    originId: '',
-    originNumber: '',
-    supplierId: '',
-    supplierName: '',
-    supplierDnNo: '',
-    warehouse: '',
-    receivedBy: '',
-    gateRef: '',
-    costCenter: '',
-    inspectionStatus: 'Accepted to Stock',
-    notes: '',
-    lines: [],
-    status: 'Posted',
-  };
-}
-
-interface GRNTabProps {
-  companyId: string;
-  docs: DocRow[];
-  approvedPOs: DocRow[];
-  reload: () => void;
-}
-
-function GRNTab({ companyId, docs, approvedPOs, reload }: GRNTabProps) {
-  const [modalOpen, setModalOpen] = useState(false);
-  const [viewOnly, setViewOnly] = useState(false);
-  const [form, setForm] = useState<GRNFormState>(blankGRNForm(''));
-  const [saving, setSaving] = useState(false);
-
-  function openNew() {
-    setForm(blankGRNForm(nextDocNumber(docs, 'GRN-')));
-    setViewOnly(false);
-    setModalOpen(true);
-  }
-
-  function openExisting(d: DocRow) {
-    setForm({
-      id: d.id,
-      docNumber: d.doc_number,
-      docDate: d.doc_date,
-      originId: d.origin_id || '',
-      originNumber: d.origin_number || '',
-      supplierId: d.supplier_id || '',
-      supplierName: d.supplier_name,
-      supplierDnNo: d.supplier_dn_no || '',
-      warehouse: d.warehouse,
-      receivedBy: d.received_by || '',
-      gateRef: d.gate_ref || '',
-      costCenter: d.cost_center || '',
-      inspectionStatus: (d.status as InspectionStatus) || 'Accepted to Stock',
-      notes: d.notes || '',
-      lines: d.lines,
-      status: d.status,
-    });
-    setViewOnly(true);
-    setModalOpen(true);
-  }
-
-  function pickPO(poId: string) {
-    const po = approvedPOs.find((p) => p.id === poId);
-    if (!po) {
-      setForm((f) => ({ ...f, originId: '', originNumber: '', supplierId: '', supplierName: '', warehouse: '', lines: [] }));
-      return;
-    }
-    setForm((f) => ({
-      ...f,
-      originId: po.id,
-      originNumber: po.doc_number,
-      supplierId: po.supplier_id || '',
-      supplierName: po.supplier_name,
-      warehouse: po.warehouse,
-      lines: po.lines.map((l) => ({ ...l, receivedQty: l.qty, rejectedQty: 0, batch: '', expiry: '' })),
-    }));
-  }
-
-  function updateLine(idx: number, patch: Partial<Line>) {
-    setForm((f) => ({ ...f, lines: f.lines.map((l, i) => (i === idx ? { ...l, ...patch } : l)) }));
-  }
-
-  const ordTotal = form.lines.reduce((s, l) => s + (Number(l.qty) || 0), 0);
-  const recTotal = form.lines.reduce((s, l) => s + (Number(l.receivedQty) || 0), 0);
-  const rejTotal = form.lines.reduce((s, l) => s + (Number(l.rejectedQty) || 0), 0);
-
-  async function postGRN() {
-    if (!supabase) return;
-    if (!form.originId) {
-      window.alert('Please select the Purchase Order these goods were received against.');
-      return;
-    }
-    const received = form.lines.filter((l) => Number(l.receivedQty) > 0);
-    if (!received.length) {
-      window.alert('Please enter a received quantity for at least one line.');
-      return;
-    }
-    setSaving(true);
-    const payload = {
-      company_id: companyId,
-      doc_type: 'grn' as DocType,
-      doc_number: form.docNumber,
-      status: form.inspectionStatus,
-      origin_id: form.originId,
-      origin_number: form.originNumber,
-      supplier_id: form.supplierId || null,
-      supplier_name: form.supplierName,
-      supplier_dn_no: form.supplierDnNo || null,
-      doc_date: form.docDate || todayStr(),
-      warehouse: form.warehouse,
-      received_by: form.receivedBy || null,
-      gate_ref: form.gateRef || null,
-      cost_center: form.costCenter || null,
-      notes: form.notes || null,
-      lines: form.lines,
-      stock_posted: true,
-    };
-    const { data: inserted, error } = await supabase.from('purchase_documents').insert(payload).select('id').single();
-    if (!error && inserted) {
-      // Apply the stock increase: bump the matching godown row's quantity for
-      // each received line, or create one if this item has never stocked in
-      // this godown before. Batch/expiry, when given, are carried onto the
-      // godown row so lot tracking survives the receipt.
-      for (const line of received) {
-        const batch = line.batch || null;
-        const expiry = line.expiry || null;
-        const { data: existingGodowns } = await supabase
-          .from('stock_item_godowns')
-          .select('id, qty')
-          .eq('stock_item_id', line.itemId)
-          .eq('name', form.warehouse)
-          .limit(1);
-        const qty = Number(line.receivedQty) || 0;
-        if (existingGodowns && existingGodowns.length) {
-          const row = existingGodowns[0] as { id: string; qty: number };
-          await supabase.from('stock_item_godowns').update({ qty: Number(row.qty || 0) + qty }).eq('id', row.id);
-        } else {
-          await supabase.from('stock_item_godowns').insert({
-            stock_item_id: line.itemId,
-            name: form.warehouse,
-            batch,
-            expiry,
-            qty,
-            rate: line.rate,
-          });
-        }
-      }
-    }
-    setSaving(false);
-    setModalOpen(false);
-    reload();
-  }
-
-  return (
-    <div className="pur-workspace">
-      <div className="pur-sec-box pur-dir-box">
-        <div className="pur-sec-head">
-          <span>Goods Receipt Notes · {docs.length}</span>
-          <button type="button" className="pur-btn pur-primary" onClick={openNew}>
-            + New GRN
-          </button>
-        </div>
-        <div className="pur-dir-table-wrap">
-          <table className="pur-l-table">
-            <thead>
-              <tr>
-                <th>GRN No</th>
-                <th>PO Ref</th>
-                <th className="pur-col-supplier">Supplier</th>
-                <th>Date</th>
-                <th>Warehouse</th>
-                <th className="pur-text-right">Received Qty</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {docs.map((d) => (
-                <tr key={d.id} className="pur-row" onClick={() => openExisting(d)}>
-                  <td>{d.doc_number}</td>
-                  <td>{d.origin_number}</td>
-                  <td className="pur-col-supplier">{d.supplier_name}</td>
-                  <td>{d.doc_date}</td>
-                  <td>{d.warehouse}</td>
-                  <td className="pur-text-right">{d.lines.reduce((s, l) => s + (Number(l.receivedQty) || 0), 0)}</td>
-                  <td><StatusBadge status={d.status} /></td>
-                </tr>
-              ))}
-              {!docs.length && (
-                <tr>
-                  <td colSpan={7} style={{ textAlign: 'center', color: 'var(--pur-muted)', padding: '14px' }}>No goods received yet.</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {modalOpen && (
-        <div className="pur-modal-bg" onClick={(e) => e.target === e.currentTarget && setModalOpen(false)}>
-          <div className="pur-modal-box pur-po-box">
-            <div className="pur-modal-head">
-              <span>
-                Goods Receipt Note <span className="pur-ar">إذن استلام</span>
-                {viewOnly ? ` · ${form.docNumber}` : ''}
-              </span>
-              <button type="button" className="pur-modal-close" onClick={() => setModalOpen(false)}>✕</button>
-            </div>
-            <div className="pur-modal-body">
-              <div className="pur-po-grid-2">
-                <div className="pur-sec-box">
-                  <div className="pur-sec-head">
-                    <span>Supplier &amp; Receiving Details</span>
-                    <span className="pur-ar">بيانات المورد والاستلام</span>
-                  </div>
-                  <div className="pur-sec-body">
-                    <div className="pur-grid-2">
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>Supplier Name *</span><span className="pur-ar">اسم المورد</span></label>
-                        <input className="pur-u-in" value={form.supplierName} disabled />
-                      </div>
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>PO Ref</span><span className="pur-ar">مرجع الأمر</span></label>
-                        <select className="pur-u-sel pur-po-number" value={form.originId} disabled={viewOnly} onChange={(e) => pickPO(e.target.value)}>
-                          <option value="">Select Approved PO…</option>
-                          {approvedPOs.map((p) => (
-                            <option key={p.id} value={p.id}>{p.doc_number} · {p.supplier_name}</option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-                    <div className="pur-grid-3">
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>Supplier D/N No.</span><span className="pur-ar">إشعار التسليم</span></label>
-                        <input className="pur-u-in" value={form.supplierDnNo} disabled={viewOnly} onChange={(e) => setForm((f) => ({ ...f, supplierDnNo: e.target.value }))} />
-                      </div>
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>Receiving Godown *</span><span className="pur-ar">المستودع</span></label>
-                        <input className="pur-u-in" value={form.warehouse} disabled />
-                      </div>
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>Received By</span><span className="pur-ar">المستلم</span></label>
-                        <input className="pur-u-in" value={form.receivedBy} disabled={viewOnly} onChange={(e) => setForm((f) => ({ ...f, receivedBy: e.target.value }))} />
-                      </div>
-                    </div>
-                    <div className="pur-f-grp">
-                      <label className="pur-f-lbl"><span>Vehicle / Gate Ref</span><span className="pur-ar">مرجع البوابة</span></label>
-                      <input className="pur-u-in" value={form.gateRef} disabled={viewOnly} onChange={(e) => setForm((f) => ({ ...f, gateRef: e.target.value }))} />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="pur-sec-box">
-                  <div className="pur-sec-head">
-                    <span>GRN Header</span>
-                    <span className="pur-ar">بيانات إذن الاستلام</span>
-                  </div>
-                  <div className="pur-sec-body">
-                    <div className="pur-grid-3">
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>GRN Number *</span><span className="pur-ar">رقم الإذن</span></label>
-                        <input className="pur-u-in pur-po-number" value={form.docNumber} disabled />
-                      </div>
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>GRN Date *</span><span className="pur-ar">تاريخ الاستلام</span></label>
-                        <input type="date" className="pur-u-in" value={form.docDate} disabled={viewOnly} onChange={(e) => setForm((f) => ({ ...f, docDate: e.target.value }))} />
-                      </div>
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>Inspection Status</span><span className="pur-ar">حالة الفحص</span></label>
-                        <select className="pur-u-sel" value={form.inspectionStatus} disabled={viewOnly} onChange={(e) => setForm((f) => ({ ...f, inspectionStatus: e.target.value as InspectionStatus }))}>
-                          <option value="Accepted to Stock">Accepted to Stock</option>
-                          <option value="Partial Receipt">Partial Receipt</option>
-                          <option value="QC Hold">QC Hold</option>
-                        </select>
-                      </div>
-                    </div>
-                    <div className="pur-f-grp">
-                      <label className="pur-f-lbl"><span>Cost Center</span><span className="pur-ar">مركز التكلفة</span></label>
-                      <input className="pur-u-in" value={form.costCenter} disabled={viewOnly} onChange={(e) => setForm((f) => ({ ...f, costCenter: e.target.value }))} />
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="pur-sec-box">
-                <div className="pur-sec-head"><span>GRN Received Line Items</span></div>
-                <div className="pur-lines-table-wrap">
-                  <table className="pur-lines-table">
-                    <thead>
-                      <tr>
-                        <th>#</th>
-                        <th>Code</th>
-                        <th>Description</th>
-                        <th>Unit</th>
-                        <th>Ordered Qty</th>
-                        <th>Received Qty</th>
-                        <th>Rejected Qty</th>
-                        <th>Batch</th>
-                        <th>Expiry</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {form.lines.map((l, idx) => (
-                        <tr key={idx}>
-                          <td className="pur-text-center">{idx + 1}</td>
-                          <td className="pur-po-code">{l.code}</td>
-                          <td>{l.nameEn}</td>
-                          <td className="pur-text-center">{l.unit}</td>
-                          <td className="pur-text-right">{l.qty}</td>
-                          <td>
-                            {viewOnly ? l.receivedQty : (
-                              <input type="number" className="pur-u-in" min={0} step="0.01" value={l.receivedQty ?? l.qty} onChange={(e) => updateLine(idx, { receivedQty: Number(e.target.value) })} />
-                            )}
-                          </td>
-                          <td>
-                            {viewOnly ? (l.rejectedQty || 0) : (
-                              <input type="number" className="pur-u-in" min={0} step="0.01" value={l.rejectedQty ?? 0} onChange={(e) => updateLine(idx, { rejectedQty: Number(e.target.value) })} />
-                            )}
-                          </td>
-                          <td>
-                            {viewOnly ? (l.batch || '—') : (
-                              <input className="pur-u-in" value={l.batch || ''} onChange={(e) => updateLine(idx, { batch: e.target.value })} />
-                            )}
-                          </td>
-                          <td>
-                            {viewOnly ? (l.expiry || '—') : (
-                              <input type="date" className="pur-u-in" value={l.expiry || ''} onChange={(e) => updateLine(idx, { expiry: e.target.value })} />
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                      {!form.lines.length && (
-                        <tr><td colSpan={9} style={{ textAlign: 'center', color: 'var(--pur-muted)' }}>Select a Purchase Order above.</td></tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              <div className="pur-po-bottom-grid">
-                <div className="pur-sec-box">
-                  <div className="pur-sec-head">
-                    <span>Receiving Notes</span>
-                    <span className="pur-ar">ملاحظات الاستلام</span>
-                  </div>
-                  <div className="pur-sec-body">
-                    <div className="pur-f-grp">
-                      <label className="pur-f-lbl"><span>Warehouse Remarks</span></label>
-                      <textarea className="pur-u-ta" rows={3} value={form.notes} disabled={viewOnly} onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))} />
-                    </div>
-                  </div>
-                </div>
-                <div className="pur-sum-box">
-                  <div className="pur-sum-row"><span>Total Ordered Qty:</span><span>{fmt(ordTotal)}</span></div>
-                  <div className="pur-sum-row"><span>Total Received Qty:</span><span>{fmt(recTotal)}</span></div>
-                  <div className="pur-sum-row pur-total"><span>Total Rejected Qty:</span><span>{fmt(rejTotal)}</span></div>
-                </div>
-              </div>
-            </div>
-            <div className="pur-modal-foot">
-              <span>{viewOnly ? 'Posted — stock already updated' : 'Posting will increase Stock on Hand immediately'}</span>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button type="button" className="pur-btn" onClick={() => setModalOpen(false)}>Close</button>
-                {!viewOnly && (
-                  <button type="button" className="pur-btn pur-primary" onClick={postGRN} disabled={saving}>Post GRN</button>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/* ───────────────────────── Purchase Invoice Tab ───────────────────────── */
-
-interface PINVFormState {
-  id: string;
-  docNumber: string;
-  docDate: string;
-  status: string;
-  originId: string;
-  originNumber: string;
-  supplierId: string;
-  supplierName: string;
-  supplierVat: string;
-  supplierCr: string;
-  supplierAddress: string;
-  lines: Line[];
-  supplierInvoiceNo: string;
-  supplierInvoiceDate: string;
-  dueDate: string;
-  paymentTerms: string;
-  purchaseLedger: string;
-  vatLedger: string;
-  notes: string;
-}
-
-function blankPINVForm(docNumber: string): PINVFormState {
-  return {
-    id: '', docNumber, docDate: todayStr(), status: 'Draft', originId: '', originNumber: '', supplierId: '', supplierName: '', supplierVat: '', supplierCr: '', supplierAddress: '',
-    lines: [], supplierInvoiceNo: '', supplierInvoiceDate: todayStr(), dueDate: '', paymentTerms: '',
-    purchaseLedger: '4001 · Local Purchases · KSA 15% VAT', vatLedger: '2222 · VAT Input 15% (ZATCA Purchase Tax)', notes: '',
-  };
-}
-
-interface PINVTabProps {
-  companyId: string;
-  docs: DocRow[];
-  approvedPOs: DocRow[];
-  reload: () => void;
-}
-
-function PINVTab({ companyId, docs, approvedPOs, reload }: PINVTabProps) {
-  const [modalOpen, setModalOpen] = useState(false);
-  const [form, setForm] = useState<PINVFormState>(blankPINVForm(''));
-  const [saving, setSaving] = useState(false);
-
-  function openNew() {
-    setForm(blankPINVForm(nextDocNumber(docs, 'PINV-')));
-    setModalOpen(true);
-  }
-
-  function openExisting(d: DocRow) {
-    setForm({
-      id: d.id,
-      docNumber: d.doc_number,
-      docDate: d.doc_date,
-      status: d.status,
-      originId: d.origin_id || '',
-      originNumber: d.origin_number || '',
-      supplierId: d.supplier_id || '',
-      supplierName: d.supplier_name,
-      supplierVat: d.supplier_vat || '',
-      supplierCr: d.supplier_cr || '',
-      supplierAddress: d.supplier_address || '',
-      lines: d.lines,
-      supplierInvoiceNo: d.supplier_invoice_no || '',
-      supplierInvoiceDate: d.supplier_invoice_date || todayStr(),
-      dueDate: d.due_date || '',
-      paymentTerms: d.payment_terms || '',
-      purchaseLedger: d.purchase_ledger || '',
-      vatLedger: d.vat_ledger || '',
-      notes: d.notes || '',
-    });
-    setModalOpen(true);
-  }
-
-  function pickPO(poId: string) {
-    const po = approvedPOs.find((p) => p.id === poId);
-    if (!po) {
-      setForm((f) => ({ ...f, originId: '', originNumber: '', supplierId: '', supplierName: '', supplierVat: '', supplierCr: '', supplierAddress: '', lines: [], paymentTerms: '' }));
-      return;
-    }
-    setForm((f) => ({
-      ...f,
-      originId: po.id,
-      originNumber: po.doc_number,
-      supplierId: po.supplier_id || '',
-      supplierName: po.supplier_name,
-      supplierVat: po.supplier_vat || '',
-      supplierCr: po.supplier_cr || '',
-      supplierAddress: po.supplier_address || '',
-      lines: po.lines.map((l) => ({ ...l })),
-      paymentTerms: po.payment_terms || '',
-    }));
-  }
-
-  function updateLine(idx: number, patch: Partial<Line>) {
-    setForm((f) => ({ ...f, lines: f.lines.map((l, i) => (i === idx ? { ...l, ...patch } : l)) }));
-  }
-
-  const editable = form.status === 'Draft';
-  const totals = poTotals(form.lines, 'Local SAR', 1);
-
-  async function save(nextStatus?: string) {
-    if (!supabase) return;
-    if (!form.originId) {
-      window.alert('Please select the Purchase Order this bill is for.');
-      return;
-    }
-    setSaving(true);
-    const t = poTotals(form.lines, 'Local SAR', 1);
-    const payload = {
-      company_id: companyId,
-      doc_type: 'purchase_invoice' as DocType,
-      doc_number: form.docNumber,
-      status: nextStatus || form.status,
-      origin_id: form.originId,
-      origin_number: form.originNumber,
-      supplier_id: form.supplierId || null,
-      supplier_name: form.supplierName,
-      supplier_vat: form.supplierVat || null,
-      supplier_cr: form.supplierCr || null,
-      supplier_address: form.supplierAddress || null,
-      doc_date: form.docDate || todayStr(),
-      due_date: form.dueDate || null,
-      payment_terms: form.paymentTerms || null,
-      purchase_ledger: form.purchaseLedger || null,
-      vat_ledger: form.vatLedger || null,
-      supplier_invoice_no: form.supplierInvoiceNo || null,
-      supplier_invoice_date: form.supplierInvoiceDate || null,
-      notes: form.notes || null,
-      lines: form.lines,
-      subtotal: t.subtotal,
-      discount_total: t.discount,
-      vat_total: t.vat,
-      grand_total: t.grand,
-    };
-    if (form.id) {
-      await supabase.from('purchase_documents').update(payload).eq('id', form.id);
-    } else {
-      await supabase.from('purchase_documents').insert(payload);
-    }
-    setSaving(false);
-    setModalOpen(false);
-    reload();
-  }
-
-  async function deleteInvoice(d: DocRow) {
-    if (!supabase) return;
-    if (!window.confirm(`Delete draft ${d.doc_number}?`)) return;
-    await supabase.from('purchase_documents').delete().eq('id', d.id);
-    reload();
-  }
-
-  return (
-    <div className="pur-workspace">
-      <div className="pur-sec-box pur-dir-box">
-        <div className="pur-sec-head">
-          <span>Purchase Invoices · {docs.length}</span>
-          <button type="button" className="pur-btn pur-primary" onClick={openNew}>
-            + New Purchase Invoice
-          </button>
-        </div>
-        <div className="pur-dir-table-wrap">
-          <table className="pur-l-table">
-            <thead>
-              <tr>
-                <th>Invoice No</th>
-                <th>PO Ref</th>
-                <th className="pur-col-supplier">Supplier</th>
-                <th>Invoice Date</th>
-                <th>Due Date</th>
-                <th className="pur-text-right">Grand Total</th>
-                <th>Status</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {docs.map((d) => (
-                <tr key={d.id} className="pur-row" onClick={() => openExisting(d)}>
-                  <td>{d.doc_number}</td>
-                  <td>{d.origin_number}</td>
-                  <td className="pur-col-supplier">{d.supplier_name}</td>
-                  <td>{d.supplier_invoice_date || d.doc_date}</td>
-                  <td>{d.due_date || '—'}</td>
-                  <td className="pur-text-right">{fmt(d.grand_total)}</td>
-                  <td><StatusBadge status={d.status} /></td>
-                  <td className="pur-row-actions" onClick={(e) => e.stopPropagation()}>
-                    {d.status === 'Draft' && (
-                      <button type="button" className="pur-del-btn" onClick={() => deleteInvoice(d)} title="Delete draft">
-                        <i className="fa-solid fa-trash" />
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-              {!docs.length && (
-                <tr>
-                  <td colSpan={8} style={{ textAlign: 'center', color: 'var(--pur-muted)', padding: '14px' }}>No purchase invoices yet.</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {modalOpen && (
-        <div className="pur-modal-bg" onClick={(e) => e.target === e.currentTarget && setModalOpen(false)}>
-          <div className="pur-modal-box pur-po-box">
-            <div className="pur-modal-head">
-              <span>
-                Purchase Invoice <span className="pur-ar">فاتورة مشتريات</span>
-                {form.id ? ` · ${form.docNumber}` : ''}
-              </span>
-              <button type="button" className="pur-modal-close" onClick={() => setModalOpen(false)}>✕</button>
-            </div>
-            <div className="pur-modal-body">
-              <div className="pur-po-grid-2">
-                <div className="pur-sec-box">
-                  <div className="pur-sec-head">
-                    <span>Supplier Details (Sundry Creditors)</span>
-                    <span className="pur-ar">بيانات المورد</span>
-                  </div>
-                  <div className="pur-sec-body">
-                    <div className="pur-grid-2">
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>Supplier Name *</span><span className="pur-ar">اسم المورد</span></label>
-                        <select className="pur-u-sel" value={form.originId} disabled={!!form.id} onChange={(e) => pickPO(e.target.value)}>
-                          <option value="">Select Approved PO…</option>
-                          {approvedPOs.map((p) => (
-                            <option key={p.id} value={p.id}>{p.doc_number} · {p.supplier_name}</option>
-                          ))}
-                        </select>
-                      </div>
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>Supplier Invoice No. *</span><span className="pur-ar">رقم فاتورة المورد</span></label>
-                        <input className="pur-u-in pur-po-number" value={form.supplierInvoiceNo} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, supplierInvoiceNo: e.target.value }))} />
-                      </div>
-                    </div>
-                    <div className="pur-grid-3">
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>VAT No. (15-Digit)</span><span className="pur-ar">الرقم الضريبي</span></label>
-                        <input className="pur-u-in" maxLength={15} value={form.supplierVat} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, supplierVat: e.target.value }))} />
-                      </div>
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>PO Ref</span><span className="pur-ar">مرجع الأمر</span></label>
-                        <input className="pur-u-in" value={form.originNumber} disabled />
-                      </div>
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>Payment Terms</span><span className="pur-ar">شروط الدفع</span></label>
-                        <input className="pur-u-in" value={form.paymentTerms} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, paymentTerms: e.target.value }))} />
-                      </div>
-                    </div>
-                    <div className="pur-f-grp">
-                      <label className="pur-f-lbl"><span>Supplier Address</span><span className="pur-ar">العنوان</span></label>
-                      <input className="pur-u-in" value={form.supplierAddress} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, supplierAddress: e.target.value }))} />
-                    </div>
-                  </div>
-                </div>
-
-                <div className="pur-sec-box">
-                  <div className="pur-sec-head">
-                    <span>Purchase Invoice Header</span>
-                    <span className="pur-ar">بيانات الفاتورة</span>
-                  </div>
-                  <div className="pur-sec-body">
-                    <div className="pur-grid-3">
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>Invoice No. *</span><span className="pur-ar">رقم الفاتورة</span></label>
-                        <input className="pur-u-in pur-po-number" value={form.docNumber} disabled />
-                      </div>
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>Invoice Date *</span><span className="pur-ar">تاريخ الفاتورة</span></label>
-                        <input type="date" className="pur-u-in" value={form.docDate} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, docDate: e.target.value }))} />
-                      </div>
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>Due Date</span><span className="pur-ar">تاريخ الاستحقاق</span></label>
-                        <input type="date" className="pur-u-in" value={form.dueDate} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, dueDate: e.target.value }))} />
-                      </div>
-                    </div>
-                    <div className="pur-grid-2">
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>Purchase Ledger</span><span className="pur-ar">حساب المشتريات</span></label>
-                        <input className="pur-u-in" value={form.purchaseLedger} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, purchaseLedger: e.target.value }))} />
-                      </div>
-                      <div className="pur-f-grp">
-                        <label className="pur-f-lbl"><span>Input VAT Ledger</span><span className="pur-ar">حساب الضريبة</span></label>
-                        <input className="pur-u-in" value={form.vatLedger} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, vatLedger: e.target.value }))} />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <div className="pur-sec-box">
-                <div className="pur-sec-head"><span>Purchase Invoice Line Items</span></div>
-                <div className="pur-lines-table-wrap">
-                  <table className="pur-lines-table pur-lines-table-po">
-                    <colgroup>
-                      <col style={{ width: '3%' }} />
-                      <col style={{ width: '9%' }} />
-                      <col style={{ width: '23%' }} />
-                      <col style={{ width: '5%' }} />
-                      <col style={{ width: '6%' }} />
-                      <col style={{ width: '9%' }} />
-                      <col style={{ width: '6%' }} />
-                      <col style={{ width: '10%' }} />
-                      <col style={{ width: '6%' }} />
-                      <col style={{ width: '10%' }} />
-                      <col style={{ width: '13%' }} />
-                    </colgroup>
-                    <thead>
-                      <tr>
-                        <th>#</th>
-                        <th>Code</th>
-                        <th>Description</th>
-                        <th>Unit</th>
-                        <th>Qty</th>
-                        <th>Price</th>
-                        <th>Disc%</th>
-                        <th>Taxable</th>
-                        <th>VAT%</th>
-                        <th>VAT Amt</th>
-                        <th>Total</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {form.lines.map((l, idx) => {
-                        const gross = (Number(l.qty) || 0) * (Number(l.rate) || 0);
-                        const discAmt = gross * ((Number(l.discPct) || 0) / 100);
-                        const lineTaxable = gross - discAmt;
-                        const vatAmt = lineTaxable * ((Number(l.vatPct) || 0) / 100);
-                        return (
-                          <tr key={idx}>
-                            <td className="pur-text-center">{idx + 1}</td>
-                            <td className="pur-po-code">{l.code}</td>
-                            <td>{l.nameEn}</td>
-                            <td className="pur-text-center">{l.unit}</td>
-                            <td>
-                              <input type="number" className="pur-u-in" min={0} step="0.01" value={l.qty} disabled={!editable} onChange={(e) => updateLine(idx, { qty: Number(e.target.value) })} />
-                            </td>
-                            <td>
-                              <input type="number" className="pur-u-in" min={0} step="0.01" value={l.rate} disabled={!editable} onChange={(e) => updateLine(idx, { rate: Number(e.target.value) })} />
-                            </td>
-                            <td>
-                              <input type="number" className="pur-u-in" min={0} step="0.5" value={l.discPct ?? 0} disabled={!editable} onChange={(e) => updateLine(idx, { discPct: Number(e.target.value) })} />
-                            </td>
-                            <td className="pur-text-right">{fmt(lineTaxable)}</td>
-                            <td>
-                              <input type="number" className="pur-u-in" min={0} step="1" value={l.vatPct} disabled={!editable} onChange={(e) => updateLine(idx, { vatPct: Number(e.target.value) })} />
-                            </td>
-                            <td className="pur-text-right">{fmt(vatAmt)}</td>
-                            <td className="pur-text-right pur-po-line-total">{fmt(lineTaxable + vatAmt)}</td>
-                          </tr>
-                        );
-                      })}
-                      {!form.lines.length && (
-                        <tr><td colSpan={11} style={{ textAlign: 'center', color: 'var(--pur-muted)' }}>Select a Purchase Order above.</td></tr>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              <div className="pur-po-bottom-grid">
-                <div className="pur-sec-box">
-                  <div className="pur-sec-head">
-                    <span>Invoice Notes</span>
-                    <span className="pur-ar">ملاحظات الفاتورة</span>
-                  </div>
-                  <div className="pur-sec-body">
-                    <div className="pur-f-grp">
-                      <label className="pur-f-lbl"><span>Accounting / ZATCA Notes</span></label>
-                      <textarea className="pur-u-ta" rows={3} value={form.notes} disabled={!editable} onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))} />
-                    </div>
-                  </div>
-                </div>
-                <div className="pur-sum-box">
-                  <div className="pur-sum-row"><span>Subtotal:</span><span>SAR {fmt(totals.subtotal)}</span></div>
-                  <div className="pur-sum-row"><span>Discount:</span><span>SAR {fmt(totals.discount)}</span></div>
-                  <div className="pur-sum-row"><span>Taxable Amount:</span><span>SAR {fmt(totals.taxable)}</span></div>
-                  <div className="pur-sum-row"><span>VAT:</span><span>SAR {fmt(totals.vat)}</span></div>
-                  <div className="pur-sum-row pur-total"><span>Invoice Total:</span><span>SAR {fmt(totals.grand)}</span></div>
-                </div>
-              </div>
-            </div>
-            <div className="pur-modal-foot">
-              <span className="pur-badge pur-badge-draft">{form.status}</span>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button type="button" className="pur-btn" onClick={() => setModalOpen(false)}>Close</button>
-                {editable && (
-                  <>
-                    <button type="button" className="pur-btn" onClick={() => save('Draft')} disabled={saving}>Save Draft</button>
-                    <button type="button" className="pur-btn pur-primary" onClick={() => save('Approved')} disabled={saving}>Approve</button>
-                  </>
-                )}
-                {form.status === 'Approved' && (
-                  <button type="button" className="pur-btn pur-primary" onClick={() => save('Paid')} disabled={saving}>Mark Paid</button>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/* ───────────────────────── Hub ───────────────────────── */
-
-interface PurchasingPageProps {
+export interface PurchasingPageProps {
   companyId: string;
 }
 
-export function PurchasingPage({ companyId }: PurchasingPageProps) {
-  const [tab, setTab] = useState<Tab>('po');
-  const [loading, setLoading] = useState(true);
-  const [suppliers, setSuppliers] = useState<SupplierLite[]>([]);
-  const [stockItems, setStockItems] = useState<StockItemLite[]>([]);
-  const [docs, setDocs] = useState<DocRow[]>([]);
-  const [creditorGroupId, setCreditorGroupId] = useState('');
-  const isEmbedded = Boolean(companyId);
+/* =========================================
+   MOCK DATA (Replace with Supabase fetches)
+   ========================================= */
+const SUPPLIERS: Supplier[] = [
+  { id: 'SUP-001', code: 'SUP-001', nameEn: 'Trade Creditors Control', balance: 12450.00 },
+  { id: 'SUP-002', code: 'SUP-002', nameEn: 'Riyadh Packaging Co.', balance: 0 },
+  { id: 'SUP-003', code: 'SUP-003', nameEn: 'Eastern Logistics Hub', balance: 8540.50 },
+];
 
-  async function loadAll() {
-    if (!supabase) {
-      setLoading(false);
-      return;
-    }
-    const [{ data: groupRows }, { data: itemRows }, { data: docRows }] = await Promise.all([
-      supabase.from('account_groups').select('id, name_en').eq('company_id', companyId),
-      supabase.from('stock_items').select('id, code, name_en, unit, cost, default_godown').eq('company_id', companyId).eq('active', true).order('code'),
-      supabase.from('purchase_documents').select('*').eq('company_id', companyId).order('created_at', { ascending: false }),
-    ]);
-    const creditorGroupIds = new Set((groupRows || []).filter((g: { name_en: string }) => g.name_en === 'Sundry Creditors').map((g: { id: string }) => g.id));
-    setCreditorGroupId(Array.from(creditorGroupIds)[0] as string || '');
-    let supplierLedgers: SupplierLite[] = [];
-    if (creditorGroupIds.size) {
-      const { data: ledgerRows } = await supabase
-        .from('ledgers')
-        .select('id, code, name_en, vat_no, cr_no, group_id')
-        .eq('company_id', companyId)
-        .in('group_id', Array.from(creditorGroupIds) as string[]);
-      supplierLedgers = (ledgerRows || []).map((l: { id: string; code: string; name_en: string; vat_no: string | null; cr_no: string | null }) => ({
-        id: l.id,
-        code: l.code,
-        nameEn: l.name_en,
-        vatNo: l.vat_no || '',
-        crNo: l.cr_no || '',
-      }));
-    }
-    setSuppliers(supplierLedgers);
-    setStockItems(
-      (itemRows || []).map((r: { id: string; code: string; name_en: string; unit: string; cost: number; default_godown: string }) => ({
-        id: r.id,
-        code: r.code,
-        nameEn: r.name_en,
-        unit: r.unit,
-        cost: Number(r.cost) || 0,
-        defaultGodown: r.default_godown || 'Main Warehouse',
-      }))
-    );
-    setDocs((docRows || []).map(rowToDoc));
-    setLoading(false);
-  }
+const USERS: DropdownOption[] = [
+  { value: 'Ahmed Khan', label: 'Ahmed Khan' },
+  { value: 'Sara Al-Qahtani', label: 'Sara Al-Qahtani' },
+  { value: 'Omar Hassan', label: 'Omar Hassan' },
+];
+
+const MODES: DropdownOption[] = [
+  { value: 'Local Supplier (SAR + VAT)', label: 'Local Supplier (SAR + VAT)' },
+  { value: 'Import Supplier (USD → SAR FX)', label: 'Import Supplier (USD → SAR FX)' },
+  { value: 'Unpriced PO / RFQ (TBD)', label: 'Unpriced PO / RFQ (TBD)' },
+];
+
+const BRANCHES: DropdownOption[] = [
+  { value: 'Riyadh', label: 'Riyadh' },
+  { value: 'Jeddah', label: 'Jeddah' },
+  { value: 'Dammam', label: 'Dammam' },
+];
+
+const GODOWNS: DropdownOption[] = [
+  { value: 'Main Warehouse', label: 'Main Warehouse' },
+  { value: 'Central Hub', label: 'Central Hub' },
+];
+
+const PAYMENTS: DropdownOption[] = [
+  { value: 'Net 30 Days', label: 'Net 30 Days' },
+  { value: 'Net 15 Days', label: 'Net 15 Days' },
+  { value: 'Cash on Delivery', label: 'Cash on Delivery' },
+  { value: 'Advance Payment', label: 'Advance Payment' },
+];
+
+const STOCK_ITEMS: StockItem[] = [
+  { code: 'IT-001', desc: 'Industrial Adhesive | لاصق صناعي', unit: 'PCS', price: 18.00, qtyByGodown: { 'Main Warehouse': 150 } },
+  { code: 'IT-002', desc: 'Safety Gloves | قفازات أمان', unit: 'BOX', price: 24.00, qtyByGodown: { 'Central Hub': 25 } },
+  { code: 'IT-003', desc: 'Cleaning Liquid | سائل تنظيف', unit: 'LTR', price: 9.50, qtyByGodown: { 'Main Warehouse': 45, 'Central Hub': 10 } },
+  { code: 'IT-004', desc: 'Heavy Duty Tape | شريط لاصق قوي', unit: 'PCS', price: 7.50, qtyByGodown: { 'Main Warehouse': 200, 'Central Hub': 50 } },
+  { code: 'IT-005', desc: 'Protective Goggles | نظارات واقية', unit: 'PCS', price: 13.00, qtyByGodown: { 'Main Warehouse': 10 } },
+];
+
+// Supplier-specific negotiated prices (replace with a real lookup — see note below).
+// { [supplierId]: { [itemCode]: price } }. Any item/supplier combo not listed here
+// falls back to STOCK_ITEMS' standard/catalog price.
+const SUPPLIER_ITEM_PRICES: Record<string, Record<string, number>> = {
+  'SUP-001': { 'IT-001': 17.50, 'IT-003': 9.00 },
+  'SUP-002': { 'IT-002': 23.00, 'IT-004': 7.00 },
+  'SUP-003': { 'IT-005': 12.50 },
+};
+
+/* =========================================
+   HELPERS
+   ========================================= */
+const fmt = (n: number) => Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const uid = () => Math.random().toString(36).slice(2, 9);
+
+const getStockQty = (item: StockItem, warehouse: string) => {
+  return item.qtyByGodown[warehouse] || 0;
+};
+
+// Price to charge THIS supplier for THIS item — their own negotiated rate if one
+// is on file, otherwise the item's standard/catalog price as a fallback.
+const getPriceForSupplier = (supplierId: string, item: StockItem): { price: number; isSupplierPrice: boolean } => {
+  const negotiated = supplierId ? SUPPLIER_ITEM_PRICES[supplierId]?.[item.code] : undefined;
+  return negotiated !== undefined
+    ? { price: negotiated, isSupplierPrice: true }
+    : { price: item.price, isSupplierPrice: false };
+};
+
+const createBlankLine = (): LineItem => ({
+  id: uid(),
+  code: '',
+  desc: '',
+  unit: '',
+  qty: 0,
+  price: 0,
+  isSupplierPrice: false,
+  vatPct: 0,
+  maxQty: 0,
+});
+
+/* =========================================
+   COMPONENT: CUSTOM SEARCHABLE DROPDOWN
+   ========================================= */
+interface SearchableDropdownProps {
+  value: string;
+  options: DropdownOption[];
+  placeholder: string;
+  onChange: (value: string) => void;
+  style?: React.CSSProperties;
+  // When set, typing a query that matches nothing shows a "+ Add '<query>'"
+  // row; picking it calls onCreateNew(query) instead of onChange.
+  onCreateNew?: (query: string) => void;
+  createLabel?: string;
+}
+
+const stripHtml = (s: string) => s.replace(/<[^>]*>/g, '');
+
+function SearchableDropdown({ value, options, placeholder, onChange, style, onCreateNew, createLabel }: SearchableDropdownProps) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    void loadAll();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [companyId]);
+    function handleClickOutside(event: MouseEvent) {
+      if (wrapperRef.current && !wrapperRef.current.contains(event.target as Node)) {
+        setIsOpen(false);
+        setQuery('');
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
-  const warehouses = useMemo(() => {
-    const set = new Set<string>(['Main Warehouse']);
-    stockItems.forEach((s) => set.add(s.defaultGodown));
-    return Array.from(set);
-  }, [stockItems]);
+  const selectedOption = options.find(o => o.value === value);
+  const filteredOptions = options.filter(o =>
+    stripHtml(o.label).toLowerCase().includes(query.toLowerCase())
+  );
 
-  const poDocs = useMemo(() => docs.filter((d) => d.doc_type === 'purchase_order'), [docs]);
-  const gitDocs = useMemo(() => docs.filter((d) => d.doc_type === 'goods_in_transit'), [docs]);
-  const grnDocs = useMemo(() => docs.filter((d) => d.doc_type === 'grn'), [docs]);
-  const pinvDocs = useMemo(() => docs.filter((d) => d.doc_type === 'purchase_invoice'), [docs]);
-  const approvedPOs = useMemo(() => poDocs.filter((d) => d.status === 'Approved'), [poDocs]);
+  // While open, the field shows exactly what you're typing (direct search).
+  // While closed, it shows the selected option's plain-text label.
+  const displayValue = isOpen ? query : (selectedOption ? stripHtml(selectedOption.label) : '');
 
-  if (loading) {
-    return <div className={`pur-page${isEmbedded ? ' pur-embedded' : ''}`}><div className="pur-shell"><p style={{ padding: 16 }}>Loading…</p></div></div>;
-  }
+  const selectOption = (optValue: string) => {
+    onChange(optValue);
+    setIsOpen(false);
+    setQuery('');
+  };
+
+  const trimmedQuery = query.trim();
+  const showCreateNew = Boolean(onCreateNew) && trimmedQuery.length > 0 &&
+    !options.some(o => stripHtml(o.label).toLowerCase() === trimmedQuery.toLowerCase());
 
   return (
-    <div className={`pur-page${isEmbedded ? ' pur-embedded' : ''}`}>
-      <div className="pur-shell">
-        <div className="pur-top-bar">
-          <div className="pur-title-cluster">
-            <span className="pur-title-en">Purchasing</span>
-            <span className="pur-title-ar">المشتريات</span>
+    <div className="dropdown" ref={wrapperRef} style={style}>
+      <div className={`dropdown-trigger ${isOpen ? 'active' : ''}`}>
+        <input
+          ref={inputRef}
+          type="text"
+          className="dropdown-search-input"
+          placeholder={placeholder}
+          value={displayValue}
+          onFocus={() => {
+            setIsOpen(true);
+            setQuery('');
+          }}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            if (!isOpen) setIsOpen(true);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              setIsOpen(false);
+              setQuery('');
+              inputRef.current?.blur();
+            } else if (e.key === 'Enter' && filteredOptions.length === 1) {
+              selectOption(filteredOptions[0].value);
+              inputRef.current?.blur();
+            }
+          }}
+        />
+        <i className="fa-solid fa-chevron-down" />
+      </div>
+
+      {isOpen && (
+        <div className="dropdown-menu">
+          <div className="dropdown-list">
+            {filteredOptions.length === 0 && !showCreateNew && (
+              <div className="dropdown-empty">No results found</div>
+            )}
+            {showCreateNew && (
+              <div
+                className="dropdown-item dropdown-item-create"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  onCreateNew?.(trimmedQuery);
+                  setIsOpen(false);
+                  setQuery('');
+                }}
+              >
+                <span className="dropdown-item-main">
+                  <i className="fa-solid fa-plus" style={{ marginRight: 6 }} />
+                  {createLabel || 'Add'} "{trimmedQuery}"
+                </span>
+              </div>
+            )}
+            {filteredOptions.map(opt => (
+              <div
+                key={opt.value}
+                className="dropdown-item"
+                // onMouseDown (not onClick) fires before the input's onBlur,
+                // so the selection registers before the dropdown closes.
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  selectOption(opt.value);
+                }}
+              >
+                <span className="dropdown-item-main" dangerouslySetInnerHTML={{ __html: opt.label }} />
+                {opt.meta && (
+                  <span className={`dropdown-item-meta ${opt.metaClass || ''}`}>
+                    {opt.meta}
+                  </span>
+                )}
+              </div>
+            ))}
           </div>
         </div>
-        <div className="pur-tab-bar">
-          <button type="button" className={`pur-tab-btn${tab === 'po' ? ' pur-active' : ''}`} onClick={() => setTab('po')}>Purchase Orders</button>
-          <button type="button" className={`pur-tab-btn${tab === 'git' ? ' pur-active' : ''}`} onClick={() => setTab('git')}>Goods In Transit</button>
-          <button type="button" className={`pur-tab-btn${tab === 'grn' ? ' pur-active' : ''}`} onClick={() => setTab('grn')}>Goods Receipt Notes</button>
-          <button type="button" className={`pur-tab-btn${tab === 'pinv' ? ' pur-active' : ''}`} onClick={() => setTab('pinv')}>Purchase Invoices</button>
+      )}
+    </div>
+  );
+}
+
+/* =========================================
+   COMPONENT: PRICE INPUT (always shows 2 decimals once you leave the field)
+   ========================================= */
+interface PriceInputProps {
+  value: number;
+  onChange: (value: number) => void;
+  className?: string;
+}
+
+function PriceInput({ value, onChange, className }: PriceInputProps) {
+  const [text, setText] = useState(value ? fmt(value) : '');
+  const [editing, setEditing] = useState(false);
+
+  // Keep the displayed text in sync with the real value when it changes
+  // from elsewhere (e.g. picking an item) while this field isn't being edited.
+  useEffect(() => {
+    if (!editing) {
+      setText(value ? fmt(value) : '');
+    }
+  }, [value, editing]);
+
+  return (
+    <input
+      type="text"
+      inputMode="decimal"
+      className={className}
+      placeholder="0.00"
+      value={text}
+      onFocus={() => setEditing(true)}
+      onChange={(e) => {
+        const raw = e.target.value;
+        if (/^\d*\.?\d*$/.test(raw)) {
+          setText(raw);
+          onChange(Number(raw) || 0);
+        }
+      }}
+      onBlur={() => {
+        setEditing(false);
+        setText(value ? fmt(value) : '');
+      }}
+    />
+  );
+}
+
+/* =========================================
+   COMPONENT: NEW STOCK ITEM MODAL (quick-create without leaving the PO)
+   ========================================= */
+interface NewItemModalProps {
+  initialDesc: string;
+  onCancel: () => void;
+  onSave: (item: StockItem) => void;
+}
+
+function NewItemModal({ initialDesc, onCancel, onSave }: NewItemModalProps) {
+  const [code, setCode] = useState(() => `IT-${Math.random().toString(36).slice(2, 6).toUpperCase()}`);
+  const [desc, setDesc] = useState(initialDesc);
+  const [unit, setUnit] = useState('PCS');
+  const [price, setPrice] = useState('');
+
+  const canSave = code.trim() && desc.trim() && unit.trim();
+
+  return (
+    <div className="modal-overlay" onMouseDown={onCancel}>
+      <div className="modal-box" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="card-header"><i className="fa-solid fa-plus" /> Add New Stock Item</div>
+        <div className="card-body">
+          <div className="form-row">
+            <label>Item Code *</label>
+            <input type="text" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} />
+          </div>
+          <div className="form-row">
+            <label>Description *</label>
+            <input type="text" value={desc} onChange={(e) => setDesc(e.target.value)} autoFocus />
+          </div>
+          <div className="form-grid">
+            <div className="form-row">
+              <label>Unit *</label>
+              <input type="text" value={unit} onChange={(e) => setUnit(e.target.value.toUpperCase())} />
+            </div>
+            <div className="form-row">
+              <label>Standard Price</label>
+              <input
+                type="text"
+                inputMode="decimal"
+                placeholder="0.00"
+                value={price}
+                onChange={(e) => { if (/^\d*\.?\d*$/.test(e.target.value)) setPrice(e.target.value); }}
+              />
+            </div>
+          </div>
         </div>
-        {tab === 'po' && <POTab companyId={companyId} docs={poDocs} suppliers={suppliers} stockItems={stockItems} warehouses={warehouses} creditorGroupId={creditorGroupId} reload={loadAll} />}
-        {tab === 'git' && <GITTab companyId={companyId} docs={gitDocs} approvedPOs={approvedPOs} reload={loadAll} />}
-        {tab === 'grn' && <GRNTab companyId={companyId} docs={grnDocs} approvedPOs={approvedPOs} reload={loadAll} />}
-        {tab === 'pinv' && <PINVTab companyId={companyId} docs={pinvDocs} approvedPOs={approvedPOs} reload={loadAll} />}
-        <div className="pur-foot-bar">
-          <span>Ready · Purchasing</span>
-          <span>Synced with Supabase</span>
+        <div className="modal-actions">
+          <button type="button" className="po-btn" onClick={onCancel}>Cancel</button>
+          <button
+            type="button"
+            className="po-btn po-btn-primary"
+            disabled={!canSave}
+            style={!canSave ? { opacity: .5, cursor: 'not-allowed' } : undefined}
+            onClick={() => {
+              if (!canSave) return;
+              onSave({
+                code: code.trim(),
+                desc: desc.trim(),
+                unit: unit.trim(),
+                price: Number(price) || 0,
+                qtyByGodown: {},
+              });
+            }}
+          >
+            Add Item
+          </button>
         </div>
       </div>
     </div>
+  );
+}
+
+/* =========================================
+   COMPONENT: NEW SUPPLIER MODAL (quick-create without leaving the PO)
+   ========================================= */
+interface NewSupplierModalProps {
+  initialName: string;
+  onCancel: () => void;
+  onSave: (supplier: Supplier) => void;
+}
+
+function NewSupplierModal({ initialName, onCancel, onSave }: NewSupplierModalProps) {
+  const [code, setCode] = useState(() => `SUP-${Math.random().toString(36).slice(2, 6).toUpperCase()}`);
+  const [nameEn, setNameEn] = useState(initialName);
+
+  const canSave = code.trim() && nameEn.trim();
+
+  return (
+    <div className="modal-overlay" onMouseDown={onCancel}>
+      <div className="modal-box" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="card-header"><i className="fa-solid fa-plus" /> Add New Supplier</div>
+        <div className="card-body">
+          <div className="form-row">
+            <label>Supplier Code *</label>
+            <input type="text" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} />
+          </div>
+          <div className="form-row">
+            <label>Supplier Name *</label>
+            <input type="text" value={nameEn} onChange={(e) => setNameEn(e.target.value)} autoFocus />
+          </div>
+        </div>
+        <div className="modal-actions">
+          <button type="button" className="po-btn" onClick={onCancel}>Cancel</button>
+          <button
+            type="button"
+            className="po-btn po-btn-primary"
+            disabled={!canSave}
+            style={!canSave ? { opacity: .5, cursor: 'not-allowed' } : undefined}
+            onClick={() => {
+              if (!canSave) return;
+              onSave({ id: code.trim(), code: code.trim(), nameEn: nameEn.trim(), balance: 0 });
+            }}
+          >
+            Add Supplier
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* =========================================
+   MAIN COMPONENT
+   ========================================= */
+export function PurchasingPage({ companyId }: PurchasingPageProps) {
+  // --- Header State ---
+  const [poDate, setPoDate] = useState(() => {
+    const d = new Date();
+    return `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}`;
+  });
+  const [poNumber, setPoNumber] = useState('');
+  const [reference, setReference] = useState('');
+  const [remarks, setRemarks] = useState('');
+
+  // --- Persistence state ---
+  // docId is null until the PO is saved once; after that, Save/Approve update
+  // the same purchase_documents row instead of inserting a new one.
+  const [docId, setDocId] = useState<string | null>(null);
+  const [docStatus, setDocStatus] = useState<'Draft' | 'Approved'>('Draft');
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'error'>('idle');
+  const [saveError, setSaveError] = useState('');
+  const [savedCount, setSavedCount] = useState(0);
+  const [poPrefix, setPoPrefix] = useState('PO-');
+
+  // "Saved POs" panel — a short list fetched on demand when the button opens.
+  type SavedDocSummary = { id: string; doc_number: string; supplier_name: string; doc_date: string; grand_total: number; status: string };
+  const [savedListOpen, setSavedListOpen] = useState(false);
+  const [savedDocs, setSavedDocs] = useState<SavedDocSummary[]>([]);
+  const [savedListLoading, setSavedListLoading] = useState(false);
+
+  // --- Form State ---
+  const [supplierId, setSupplierId] = useState('');
+  const [supplierAr, setSupplierAr] = useState('');
+  const [vatNo, setVatNo] = useState('');
+  const [phone, setPhone] = useState('');
+  const [address, setAddress] = useState('');
+
+  const [requestedBy, setRequestedBy] = useState('');
+  const [orderMode, setOrderMode] = useState('Local Supplier (SAR + VAT)');
+  const [branch, setBranch] = useState('');
+  const [godown, setGodown] = useState('Main Warehouse');
+  const [payment, setPayment] = useState('Net 30 Days');
+
+  // --- Line Items State ---
+  const [lines, setLines] = useState<LineItem[]>([]);
+
+  // "Locked" Supplier field: renders as plain, non-editable text once set, so
+  // it can't be bumped by accident after pricing depends on it. A small
+  // pencil icon switches it back to its editable dropdown on purpose.
+  // (Stock Item, per line, stays a plain always-editable dropdown — not locked.)
+  const [supplierUnlocked, setSupplierUnlocked] = useState(false);
+  const supplierLocked = Boolean(supplierId) && !supplierUnlocked;
+
+  // Stock items are now local state (not a fixed const) so a new one can be
+  // added on the fly from the item picker, without leaving the PO screen.
+  const [stockItems, setStockItems] = useState<StockItem[]>(STOCK_ITEMS);
+  const [newItemDraft, setNewItemDraft] = useState<{ rowId: string; query: string } | null>(null);
+
+  // Suppliers are local state too, so a new one can be added inline from the PO.
+  const [suppliers, setSuppliers] = useState<Supplier[]>(SUPPLIERS);
+  const [newSupplierQuery, setNewSupplierQuery] = useState<string | null>(null);
+
+  // Branches and godowns, loaded from the company's real masters when
+  // Supabase is configured; otherwise the static mock lists above.
+  const [branchOptions, setBranchOptions] = useState<DropdownOption[]>(BRANCHES);
+  const [godownOptions, setGodownOptions] = useState<DropdownOption[]>(GODOWNS);
+
+  /* ---------------------------------------------------------
+     Load real masters (suppliers, stock items, branches, godowns,
+     the company's PO numbering prefix, and how many POs already
+     exist) once per company. Falls back to the mock arrays above
+     when Supabase isn't configured, same as Company Profile does.
+     --------------------------------------------------------- */
+  useEffect(() => {
+    let active = true;
+    if (!supabase || !companyId) return;
+    (async () => {
+      const [companyRes, ledgerRes, itemRes, godownRes, branchRes, countRes] = await Promise.all([
+        supabase!.from('companies').select('prefix_po').eq('id', companyId).single(),
+        supabase!.from('ledgers').select('id, code, name_en, opening_balance, account_groups(name_en)').eq('company_id', companyId),
+        supabase!.from('stock_items').select('id, code, name_en, unit, price, stock_item_godowns(name, qty)').eq('company_id', companyId),
+        supabase!.from('stock_item_godowns').select('name, stock_items!inner(company_id)').eq('stock_items.company_id', companyId),
+        supabase!.from('branches').select('branch_code, name_en, linked_godown').eq('company_id', companyId),
+        supabase!.from('purchase_documents').select('id', { count: 'exact', head: true }).eq('company_id', companyId).eq('doc_type', 'purchase_order'),
+      ]);
+      if (!active) return;
+
+      if (!companyRes.error && companyRes.data?.prefix_po) setPoPrefix(`${companyRes.data.prefix_po}-`);
+
+      if (!ledgerRes.error && ledgerRes.data) {
+        type LedgerRow = { id: string; code: string; name_en: string; opening_balance: number; account_groups: { name_en: string } | { name_en: string }[] | null };
+        const rows = ledgerRes.data as unknown as LedgerRow[];
+        const toGroupName = (g: LedgerRow['account_groups']) => (Array.isArray(g) ? g[0]?.name_en : g?.name_en);
+        const supplierRows = rows.filter((r) => toGroupName(r.account_groups) === 'Sundry Creditors');
+        if (supplierRows.length) {
+          setSuppliers(supplierRows.map((r) => ({ id: r.id, code: r.code, nameEn: r.name_en, balance: Number(r.opening_balance) || 0 })));
+        }
+      }
+
+      if (!itemRes.error && itemRes.data) {
+        type ItemRow = { id: string; code: string; name_en: string; unit: string; price: number; stock_item_godowns: { name: string; qty: number }[] | null };
+        const rows = itemRes.data as unknown as ItemRow[];
+        if (rows.length) {
+          setStockItems(
+            rows.map((r) => ({
+              code: r.code,
+              desc: r.name_en,
+              unit: r.unit,
+              price: Number(r.price) || 0,
+              qtyByGodown: Object.fromEntries((r.stock_item_godowns || []).map((g) => [g.name, Number(g.qty) || 0])),
+            })),
+          );
+        }
+      }
+
+      if (!godownRes.error && godownRes.data) {
+        type GodownRow = { name: string };
+        const names = Array.from(new Set((godownRes.data as unknown as GodownRow[]).map((g) => g.name))).filter(Boolean);
+        if (names.length) {
+          setGodownOptions(names.map((n) => ({ value: n, label: n })));
+          setGodown((g) => (names.includes(g) ? g : names[0]));
+        }
+      }
+
+      if (!branchRes.error && branchRes.data) {
+        type BranchRow = { branch_code: string; name_en: string; linked_godown: string | null };
+        const rows = branchRes.data as unknown as BranchRow[];
+        if (rows.length) {
+          setBranchOptions(rows.map((r) => ({ value: r.name_en, label: `${r.branch_code} — ${r.name_en}` })));
+        }
+      }
+
+      if (typeof countRes.count === 'number') setSavedCount(countRes.count);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [companyId]);
+
+  // Initialize with 5 blank rows
+  useEffect(() => {
+    setLines(Array.from({ length: 5 }).map(() => createBlankLine()));
+  }, []);
+
+  // --- Derived Values ---
+  const totals = useMemo(() => {
+    let sub = 0, taxable = 0, vat = 0, total = 0;
+    lines.forEach(l => {
+      const gross = (Number(l.qty) || 0) * (Number(l.price) || 0);
+      const vatAmt = gross * ((Number(l.vatPct) || 0) / 100);
+      sub += gross;
+      taxable += gross;
+      vat += vatAmt;
+      total += gross + vatAmt;
+    });
+    return { sub, taxable, vat, total };
+  }, [lines]);
+
+  // --- Handlers ---
+  const handleAddRow = () => {
+    setLines([...lines, createBlankLine()]);
+  };
+
+  const handleDeleteRow = (id: string) => {
+    if (lines.length === 1) {
+      alert('You need at least one item line.');
+      return;
+    }
+    setLines(lines.filter(l => l.id !== id));
+  };
+
+  const handleItemSelect = (rowId: string, itemCode: string) => {
+    const item = stockItems.find(i => i.code === itemCode);
+    if (!item) return;
+
+    const availableQty = getStockQty(item, godown);
+    const { price, isSupplierPrice } = getPriceForSupplier(supplierId, item);
+
+    setLines(lines.map(l => {
+      if (l.id === rowId) {
+        return {
+          ...l,
+          code: item.code,
+          desc: item.desc,
+          unit: item.unit,
+          price,
+          isSupplierPrice,
+          qty: 0,      // left blank — you enter the quantity
+          vatPct: 0,   // left blank — you enter the VAT rate
+          maxQty: availableQty
+        };
+      }
+      return l;
+    }));
+  };
+
+  const handleQtyChange = (rowId: string, val: number) => {
+    setLines(lines.map(l => l.id === rowId ? { ...l, qty: val } : l));
+  };
+
+  const handlePriceChange = (rowId: string, val: number) => {
+    setLines(lines.map(l => l.id === rowId ? { ...l, price: val } : l));
+  };
+
+  const handleVatChange = (rowId: string, val: number) => {
+    setLines(lines.map(l => l.id === rowId ? { ...l, vatPct: val } : l));
+  };
+
+  const handleGodownChange = (newGodown: string) => {
+    setGodown(newGodown);
+    setLines(lines.map(l => {
+      if (!l.code) return l;
+      const item = stockItems.find(i => i.code === l.code);
+      return item ? { ...l, maxQty: getStockQty(item, newGodown) } : l;
+    }));
+  };
+
+  // Re-price any already-added lines when the supplier changes, so a line
+  // picked before the supplier was chosen still ends up at that supplier's rate.
+  const handleSupplierChange = (newSupplierId: string) => {
+    setSupplierId(newSupplierId);
+    setLines(lines.map(l => {
+      if (!l.code) return l;
+      const item = stockItems.find(i => i.code === l.code);
+      if (!item) return l;
+      const { price, isSupplierPrice } = getPriceForSupplier(newSupplierId, item);
+      return { ...l, price, isSupplierPrice };
+    }));
+  };
+
+  // Assign the next PO number once we know this company's real prefix and
+  // how many POs already exist (both arrive from the load effect above).
+  // Skipped once a document has actually been saved (docId set) so editing
+  // a saved PO never silently renumbers it.
+  useEffect(() => {
+    if (!poNumber && !docId) {
+      setPoNumber(`${poPrefix}${String(savedCount + 1).padStart(4, '0')}`);
+    }
+  }, [poPrefix, savedCount, poNumber, docId]);
+
+  // Builds the purchase_documents row for the current form state.
+  const buildDocRow = useCallback(() => {
+    const supplier = suppliers.find((s) => s.id === supplierId);
+    return {
+      company_id: companyId,
+      doc_type: 'purchase_order',
+      doc_number: poNumber,
+      doc_date: poDate.split('-').reverse().join('-'), // dd-mm-yyyy -> yyyy-mm-dd
+      supplier_id: supplierId || null,
+      supplier_name: supplier?.nameEn || '',
+      supplier_name_ar: supplierAr || null,
+      supplier_vat: vatNo || null,
+      supplier_phone: phone || null,
+      supplier_address: address || null,
+      warehouse: godown,
+      branch: branch || null,
+      payment_terms: payment,
+      reference: reference || null,
+      buyer: requestedBy || null,
+      notes: remarks || null,
+      lines: lines.filter((l) => l.code),
+      subtotal: totals.taxable,
+      vat_total: totals.vat,
+      grand_total: totals.total,
+    };
+  }, [companyId, poNumber, poDate, supplierId, suppliers, supplierAr, vatNo, phone, address, godown, branch, payment, reference, requestedBy, remarks, lines, totals]);
+
+  // Shared by Save Draft and Approve PO — only `status` differs between them.
+  const persistPurchaseOrder = useCallback(
+    async (status: 'Draft' | 'Approved') => {
+      if (!supabase || !companyId) {
+        setSaveState('error');
+        setSaveError('Supabase is not configured');
+        return;
+      }
+      if (!supplierId) {
+        setSaveState('error');
+        setSaveError('Select a supplier first');
+        return;
+      }
+      if (!lines.some((l) => l.code)) {
+        setSaveState('error');
+        setSaveError('Add at least one item line');
+        return;
+      }
+      setSaveState('saving');
+      setSaveError('');
+      const row = { ...buildDocRow(), status };
+      const result = docId
+        ? await supabase.from('purchase_documents').update(row).eq('id', docId).select('id').single()
+        : await supabase.from('purchase_documents').insert(row).select('id').single();
+      if (result.error) {
+        setSaveState('error');
+        setSaveError(result.error.message);
+        return;
+      }
+      setDocId(result.data.id);
+      setDocStatus(status);
+      setSaveState('idle');
+      if (!docId) setSavedCount((c) => c + 1);
+    },
+    [buildDocRow, companyId, docId, lines, supplierId],
+  );
+
+  // "+ New" — clears the form back to a blank PO (next number, blank lines).
+  const startNewPO = () => {
+    setDocId(null);
+    setDocStatus('Draft');
+    setSaveState('idle');
+    setSaveError('');
+    setPoNumber('');
+    setReference('');
+    setRemarks('');
+    setSupplierId('');
+    setSupplierAr(''); setVatNo(''); setPhone(''); setAddress('');
+    setSupplierUnlocked(false);
+    setRequestedBy('');
+    setLines(Array.from({ length: 5 }).map(() => createBlankLine()));
+  };
+
+  // Opens/closes the "Saved POs" panel, fetching the list the first time
+  // (and every time it's reopened, so a just-saved PO shows up).
+  const toggleSavedList = async () => {
+    if (savedListOpen) {
+      setSavedListOpen(false);
+      return;
+    }
+    setSavedListOpen(true);
+    if (!supabase || !companyId) return;
+    setSavedListLoading(true);
+    const { data, error } = await supabase
+      .from('purchase_documents')
+      .select('id, doc_number, supplier_name, doc_date, grand_total, status')
+      .eq('company_id', companyId)
+      .eq('doc_type', 'purchase_order')
+      .order('doc_date', { ascending: false })
+      .order('created_at', { ascending: false });
+    setSavedListLoading(false);
+    if (!error && data) setSavedDocs(data as SavedDocSummary[]);
+  };
+
+  // Loads a saved PO back into the form for viewing/editing.
+  const openSavedDoc = async (id: string) => {
+    if (!supabase) return;
+    setSavedListOpen(false);
+    const { data, error } = await supabase.from('purchase_documents').select('*').eq('id', id).single();
+    if (error || !data) return;
+    setDocId(data.id);
+    setDocStatus(data.status === 'Approved' ? 'Approved' : 'Draft');
+    setPoNumber(data.doc_number || '');
+    setPoDate(data.doc_date ? data.doc_date.split('-').reverse().join('-') : poDate);
+    setReference(data.reference || '');
+    setRemarks(data.notes || '');
+    setSupplierId(data.supplier_id || '');
+    setSupplierAr(data.supplier_name_ar || '');
+    setVatNo(data.supplier_vat || '');
+    setPhone(data.supplier_phone || '');
+    setAddress(data.supplier_address || '');
+    setSupplierUnlocked(false);
+    setRequestedBy(data.buyer || '');
+    setBranch(data.branch || '');
+    if (data.warehouse) setGodown(data.warehouse);
+    if (data.payment_terms) setPayment(data.payment_terms);
+    const storedLines: LineItem[] = Array.isArray(data.lines) ? data.lines : [];
+    const restored = storedLines.map((l) => {
+      const item = stockItems.find((i) => i.code === l.code);
+      return item ? { ...l, maxQty: getStockQty(item, data.warehouse || godown) } : l;
+    });
+    const padded = restored.length >= 5 ? restored : [...restored, ...Array.from({ length: 5 - restored.length }).map(() => createBlankLine())];
+    setLines(padded);
+  };
+
+  // Dropdown options mapped for rendering
+  const supplierOptions: DropdownOption[] = suppliers.map(s => ({
+    value: s.id,
+    label: `${s.code} — ${s.nameEn}`,
+    meta: `SAR ${fmt(s.balance)}${s.balance > 0 ? ' Cr' : ''}`,
+    metaClass: s.balance > 0 ? 'warning' : 'success'
+  }));
+
+  const itemOptions: DropdownOption[] = stockItems.map(item => {
+    const qty = getStockQty(item, godown);
+    return {
+      value: item.code,
+      label: `<strong>${item.code}</strong> — ${item.desc}`,
+      meta: `${fmt(item.price)} | ${qty > 0 ? `Qty: ${qty}` : 'Out of Stock'}`,
+      metaClass: qty > 0 ? 'success' : 'warning'
+    };
+  });
+
+  return (
+    <>
+      <style>{`
+        :root{
+          --primary:#1e40af;
+          --primary-light:#eff6ff;
+          --primary-border:#bfdbfe;
+          --bg:#f8fafc;
+          --surface:#ffffff;
+          --border:#e5e7eb;
+          --text:#111827;
+          --text-muted:#6b7280;
+          --text-light:#9ca3af;
+          --danger:#ef4444;
+          --success:#059669;
+          --radius:6px;
+        }
+        .po-page {
+          box-sizing: border-box;
+          font-family: 'Inter', sans-serif;
+          /* Matches Company Profile's .cp-page base (11px) so the two
+             pages share the same overall scale -- this file used to set
+             12.5px, which made every inherited label/cell look "zoomed"
+             next to Company Profile even after the .btn collision was fixed. */
+          font-size: 11px;
+          background: var(--bg);
+          color: var(--text);
+          width: 100%;
+          height: 100%;
+          overflow: hidden;
+          display: flex;
+          padding: 0;
+        }
+        .po-page *, .po-page *::before, .po-page *::after { box-sizing: border-box; }
+        .po-page h1, .po-page h2, .po-page h3, .po-page p { margin: 0; }
+
+        .app-container {
+          width: 100%; height: 100%;
+          background: var(--surface); border: none;
+          border-radius: 0; box-shadow: none;
+          display: flex; flex-direction: column;
+        }
+
+        .top-header {
+          display: flex; justify-content: space-between; align-items: center;
+          padding: 6px 16px; border-bottom: 1px solid var(--border); flex-shrink: 0;
+        }
+        .tab-group { display: flex; align-items: center; gap: 12px; }
+        .tab-title {
+          color: var(--primary); font-weight: 600; font-size: 13.5px;
+          padding-bottom: 8px; margin-bottom: -9px; border-bottom: 2px solid var(--primary);
+        }
+        .doc-badge {
+          background: var(--primary-light); color: var(--primary);
+          font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 12px;
+        }
+        .top-actions { display: flex; gap: 6px; }
+        /* Matches Company Profile's .cp-btn exactly: same padding, font,
+           background, border and hover treatment. */
+        /* Named .po-btn (not .btn) on purpose: the app's shared/ui.css defines
+           a global ".btn" with !important rules (min-height 34px, 13px font,
+           8px radius) meant to apply everywhere by default — reusing that
+           bare name here would always lose to it and force a bigger "zoomed"
+           look no matter what we set locally. */
+        .po-btn {
+          display: inline-flex; align-items: center; gap: 4px;
+          padding: 5px 10px; border: 1px solid #cbd5e1;
+          background: #f8fafc; border-radius: 4px; color: var(--text);
+          font-weight: 600; font-size: 11px; line-height: 14px; cursor: pointer; transition: all .12s ease;
+        }
+        .po-btn:hover { background: var(--primary-light); border-color: #93c5fd; color: var(--primary); }
+        .po-btn-primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+        .po-btn-primary:hover { background: #1e3a8a; border-color: #1e3a8a; color: #fff; }
+        .po-btn-sm { padding: 3px 6px; font-size: 10px; }
+
+        .locked-field {
+          display: flex; align-items: center; justify-content: space-between; gap: 6px;
+          padding: 3px 0; border-bottom: 1.5px solid var(--border);
+          font-size: 12px; color: var(--text); min-height: 20px;
+        }
+        .locked-field-sm { border-bottom: none; padding: 2px 4px; font-size: 11.5px; }
+        .locked-edit-btn {
+          border: none; background: transparent; color: var(--text-light);
+          cursor: pointer; padding: 2px 4px; font-size: 10px; border-radius: 4px;
+          flex-shrink: 0; opacity: .7; transition: all .15s;
+        }
+        .locked-edit-btn:hover { opacity: 1; background: var(--primary-light); color: var(--primary); }
+
+        .main-content {
+          padding: 10px 16px; display: flex; flex-direction: column; gap: 8px; flex: 1;
+        }
+        .top-grid { display: grid; grid-template-columns: 1.6fr 1fr 1fr; gap: 8px; flex-shrink: 0; }
+
+        .card { border: 1px solid var(--border); border-radius: var(--radius); display: flex; flex-direction: column; background: #fff; }
+        .card-header {
+          background: var(--primary-light); border-bottom: 1px solid var(--primary-border);
+          padding: 5px 10px; display: flex; align-items: center; gap: 6px;
+          color: var(--primary); font-weight: 600; font-size: 11.5px;
+          border-radius: var(--radius) var(--radius) 0 0;
+        }
+        .card-header i { font-size: 11px; }
+        .card-body { padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+
+        .form-row { display: flex; flex-direction: column; gap: 2px; }
+        .form-row label { font-size: 10px; color: var(--text-muted); font-weight: 500; letter-spacing: .2px; }
+        .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        .input-inline-row { display: flex; align-items: flex-end; gap: 8px; }
+        .input-inline-row label { width: 85px; flex-shrink: 0; font-size: 10.5px; color: var(--text-muted); font-weight: 500; margin-bottom: 4px; }
+        .input-inline-row .input-wrap { flex: 1; position: relative; }
+
+        .po-page input, .po-page textarea {
+          width: 100%; padding: 3px 0; border: none; border-bottom: 1.5px solid var(--border);
+          border-radius: 0; font-family: inherit; font-size: 12px; color: var(--text);
+          background: transparent; outline: none; transition: border-color .2s;
+        }
+        .po-page input:focus, .po-page textarea:focus { border-bottom: 2px solid var(--primary); }
+        .po-page input::placeholder { color: var(--text-light); }
+        .po-page textarea { resize: none; height: 36px; padding-top: 2px; }
+
+        .po-page input[type="number"]::-webkit-outer-spin-button,
+        .po-page input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+        .po-page input[type="number"] { -moz-appearance: textfield; }
+
+        .dropdown { position: relative; width: 100%; }
+        .dropdown-trigger {
+          width: 100%; padding: 3px 20px 3px 0; border: none; border-bottom: 1.5px solid var(--border);
+          background: transparent; text-align: left; font-size: 12px;
+          color: var(--text);
+          display: flex; justify-content: space-between; align-items: center;
+        }
+        .dropdown-trigger.active, .dropdown-trigger:focus-within { border-bottom: 2px solid var(--primary); outline: none; }
+        .dropdown-trigger i { font-size: 10px; color: var(--text-muted); margin-left: 4px; flex-shrink: 0; }
+        .dropdown-search-input {
+          flex: 1; min-width: 0; border: none !important; background: transparent !important;
+          padding: 0 !important; font-size: 12px; color: var(--text); outline: none;
+          white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+          /* The generic "td input { text-align: center }" rule (for the plain
+             Qty/VAT number cells) otherwise wins here too since it's the only
+             rule that explicitly sets text-align on the <input> itself. */
+          text-align: left !important;
+        }
+        .dropdown-search-input::placeholder { color: var(--text-light); }
+        .dropdown-menu {
+          position: absolute; top: 100%; left: 0; right: 0; z-index: 100;
+          background: #fff; border: 1px solid var(--border); border-radius: 4px;
+          box-shadow: 0 4px 12px rgba(0,0,0,0.1); margin-top: 4px;
+          display: flex; flex-direction: column;
+        }
+        .dropdown-list { max-height: 240px; overflow-y: auto; }
+
+        .saved-po-panel {
+          position: absolute; top: 100%; left: 0; z-index: 200; margin-top: 4px;
+          width: 280px; max-height: 300px; overflow-y: auto;
+          background: #fff; border: 1px solid var(--border); border-radius: 6px;
+          box-shadow: 0 8px 20px rgba(0,0,0,0.12);
+        }
+        .saved-po-row { padding: 7px 10px; cursor: pointer; border-bottom: 1px solid #f3f4f6; }
+        .saved-po-row:last-child { border-bottom: none; }
+        .saved-po-row:hover { background: var(--primary-light); }
+        .saved-po-row-main { display: flex; justify-content: space-between; align-items: center; }
+        .saved-po-number { font-weight: 600; font-size: 11.5px; color: var(--primary); }
+        .saved-po-status { font-size: 9.5px; font-weight: 600; padding: 1px 6px; border-radius: 10px; text-transform: uppercase; }
+        .saved-po-status-draft { background: #f3f4f6; color: var(--text-muted); }
+        .saved-po-status-approved { background: #dcfce7; color: var(--success); }
+        .saved-po-row-sub { display: flex; justify-content: space-between; gap: 6px; font-size: 10.5px; color: var(--text-muted); margin-top: 2px; }
+        .saved-po-row-sub span:first-child { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .dropdown-item {
+          padding: 6px 8px; cursor: pointer; font-size: 11.5px; color: var(--text);
+          display: flex; justify-content: space-between; align-items: center; gap: 10px;
+          border-bottom: 1px solid #f3f4f6;
+        }
+        .dropdown-item:last-child { border-bottom: none; }
+        .dropdown-item:hover { background: var(--primary-light); color: var(--primary); }
+        .dropdown-item-main {
+          flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left;
+          font-weight: 400;
+        }
+        /* The stock-item dropdown wraps its item code in <strong> (so the code
+           stands out while scanning); keep that same weight as the rest of
+           the row instead of true bold. */
+        .dropdown-item-main strong { font-weight: 400; }
+        .dropdown-item-meta {
+          font-size: 10.5px; font-weight: 600; white-space: nowrap;
+          padding: 2px 6px; border-radius: 4px; background: #f1f5f9; color: var(--text-muted);
+        }
+        .dropdown-item-meta.warning { background: #fee2e2; color: var(--danger); }
+        .dropdown-item-meta.success { background: #dcfce7; color: var(--success); }
+        .dropdown-empty { padding: 8px; font-size: 11px; color: var(--text-muted); text-align: center; }
+        .dropdown-item-create { color: var(--primary); font-weight: 600; }
+        .dropdown-item-create:hover { background: var(--primary-light); }
+
+        .modal-overlay {
+          position: fixed; inset: 0; background: rgba(15, 23, 42, .45);
+          display: flex; align-items: center; justify-content: center; z-index: 1000;
+        }
+        .modal-box {
+          background: #fff; border-radius: 8px; width: 360px; max-width: 90vw;
+          box-shadow: 0 12px 32px rgba(0,0,0,.2); overflow: hidden;
+        }
+        .modal-box .card-header { border-radius: 0; }
+        .modal-box .card-body { padding: 12px; gap: 10px; }
+        .modal-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); }
+
+        .table-wrap { border: 1px solid var(--border); border-radius: var(--radius); overflow: visible; flex: 1; }
+        table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+        th {
+          background: #fff; color: var(--primary); font-weight: 600; font-size: 9.5px;
+          text-transform: uppercase; letter-spacing: .4px; padding: 6px 4px;
+          border-bottom: 1px solid var(--border); text-align: center; white-space: nowrap;
+        }
+        td { padding: 3px 4px; border-bottom: 1px solid var(--border); text-align: center; vertical-align: middle; height: 26px; position: relative; }
+        tbody tr:hover td { background: #f8fafc; }
+        tr:last-child td { border-bottom: none; }
+
+        td input {
+          border: none; border-bottom: 1px solid transparent; background: transparent;
+          padding: 2px 4px; text-align: center; width: 100%; font-size: 11.5px;
+          border-radius: 0; height: 22px;
+        }
+        td input:hover { border-bottom-color: var(--border); }
+        td input:focus { border-bottom: 1px solid var(--primary); background: transparent; }
+        td input.error { border-bottom: 1px solid var(--danger) !important; background: #fef2f2; }
+
+        td .dropdown-trigger { border-bottom: 1px solid transparent; height: 22px; padding: 2px 20px 2px 4px; color: var(--text-muted); }
+        td .dropdown:hover .dropdown-trigger { border-bottom-color: var(--border); }
+        td .dropdown-trigger i { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); }
+        td .dropdown-menu { width: 380px; left: 0; }
+
+        .text-right { text-align: right; padding-right: 8px !important; }
+        .text-bold { font-weight: 600; }
+        .text-primary { color: var(--primary); }
+        .text-muted { color: var(--text-muted); }
+
+        .icon-btn {
+          border: none; background: transparent; color: var(--danger);
+          cursor: pointer; padding: 2px 4px; border-radius: 4px; font-size: 12px; opacity: .6;
+          transition: all .15s;
+        }
+        .icon-btn:hover { opacity: 1; background: #fee2e2; transform: scale(1.1); }
+
+        .price-source-badge {
+          position: absolute; left: 0; top: -9px; font-size: 8px; font-weight: 700;
+          letter-spacing: .3px; padding: 0 3px; border-radius: 3px; text-transform: uppercase;
+          pointer-events: none; line-height: 1.4;
+        }
+        .price-source-badge.supplier { background: #dcfce7; color: var(--success); }
+        .price-source-badge.standard { background: #fef3c7; color: #92400e; }
+
+        .bottom-grid {
+          display: grid; grid-template-columns: 1.3fr 1fr; gap: 8px;
+          padding: 0 16px 10px 16px; flex-shrink: 0;
+        }
+        .summary-box {
+          background: var(--primary-light); border: 1px solid var(--primary-border);
+          border-radius: var(--radius); padding: 8px 12px;
+          display: flex; flex-direction: column; justify-content: center; gap: 5px;
+        }
+        .summary-row { display: flex; justify-content: space-between; font-size: 11.5px; color: #334155; }
+        .summary-row.total { border-top: 1px solid var(--primary-border); padding-top: 5px; margin-top: 2px; font-size: 13px; font-weight: 700; color: var(--primary); }
+
+        .footer {
+          display: flex; justify-content: space-between; align-items: center;
+          padding: 10px 20px; border-top: 1px solid var(--border);
+          background: #fff; flex-shrink: 0;
+        }
+        .status-badge { background: #f3f4f6; color: var(--text-muted); font-size: 11px; font-weight: 600; padding: 3px 10px; border-radius: 12px; }
+        .footer-actions { display: flex; gap: 8px; }
+      `}</style>
+
+      <div className="po-page">
+        <div className="app-container">
+
+          <div className="top-header">
+            <div className="tab-group">
+              <div className="tab-title">Purchase Orders</div>
+              <div className="doc-badge">{docId ? poNumber : 'New PO'}</div>
+            </div>
+            <div className="top-actions">
+              <div style={{ position: 'relative' }}>
+                <button className="po-btn" onClick={toggleSavedList}><i className="fa-regular fa-folder-open" /> Saved POs ({savedCount})</button>
+                {savedListOpen && (
+                  <div className="saved-po-panel">
+                    {savedListLoading ? (
+                      <div className="dropdown-empty">Loading…</div>
+                    ) : savedDocs.length === 0 ? (
+                      <div className="dropdown-empty">No saved purchase orders yet</div>
+                    ) : (
+                      savedDocs.map((d) => (
+                        <div key={d.id} className="saved-po-row" onMouseDown={(e) => { e.preventDefault(); openSavedDoc(d.id); }}>
+                          <div className="saved-po-row-main">
+                            <span className="saved-po-number">{d.doc_number}</span>
+                            <span className={`saved-po-status saved-po-status-${d.status.toLowerCase()}`}>{d.status}</span>
+                          </div>
+                          <div className="saved-po-row-sub">
+                            <span>{d.supplier_name || '—'}</span>
+                            <span>{d.doc_date ? d.doc_date.split('-').reverse().join('-') : ''}</span>
+                            <span>SAR {fmt(Number(d.grand_total) || 0)}</span>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+              <button className="po-btn">CSV</button>
+              <button className="po-btn">JSON</button>
+              <button className="po-btn po-btn-primary" onClick={startNewPO}><i className="fa-solid fa-plus" /> New</button>
+            </div>
+          </div>
+
+          <div className="main-content">
+
+            <div className="top-grid">
+              <div className="card">
+                <div className="card-header"><i className="fa-solid fa-truck" /> Supplier Details (Sundry Creditors)</div>
+                <div className="card-body">
+                  <div className="form-row">
+                    <label>Supplier Name *</label>
+                    {supplierLocked ? (
+                      <div className="locked-field">
+                        <span dangerouslySetInnerHTML={{ __html: supplierOptions.find(o => o.value === supplierId)?.label || '' }} />
+                        <button type="button" className="locked-edit-btn" onClick={() => setSupplierUnlocked(true)} title="Change supplier">
+                          <i className="fa-solid fa-pen" />
+                        </button>
+                      </div>
+                    ) : (
+                      <SearchableDropdown
+                        value={supplierId}
+                        options={supplierOptions}
+                        placeholder="Select Supplier..."
+                        onChange={(val) => { handleSupplierChange(val); setSupplierUnlocked(false); }}
+                        onCreateNew={(q) => setNewSupplierQuery(q)}
+                        createLabel="Add new supplier"
+                      />
+                    )}
+                  </div>
+                  <div className="form-row"><label>Supplier Name (Arabic)</label><input type="text" dir="rtl" value={supplierAr} onChange={e => setSupplierAr(e.target.value)} /></div>
+                  <div className="form-grid">
+                    <div className="form-row"><label>VAT No. (15-Digit)</label><input type="text" value={vatNo} onChange={e => setVatNo(e.target.value)} /></div>
+                    <div className="form-row"><label>Contact Phone</label><input type="text" value={phone} onChange={e => setPhone(e.target.value)} /></div>
+                  </div>
+                  <div className="form-row"><label>Supplier / Delivery Address</label><input type="text" value={address} onChange={e => setAddress(e.target.value)} /></div>
+                </div>
+              </div>
+
+              <div className="card">
+                <div className="card-header"><i className="fa-solid fa-file-lines" /> PO Info</div>
+                <div className="card-body">
+                  <div className="input-inline-row">
+                    <label>PO Date *</label>
+                    <div className="input-wrap"><input type="text" value={poDate} onChange={e => setPoDate(e.target.value)} style={{fontWeight:600}} /></div>
+                  </div>
+                  <div className="input-inline-row">
+                    <label>PO Number *</label>
+                    <div className="input-wrap"><input type="text" value={poNumber} onChange={e => setPoNumber(e.target.value)} style={{fontWeight:600}} /></div>
+                  </div>
+                  <div className="input-inline-row">
+                    <label>Requested By</label>
+                    <div className="input-wrap">
+                      <SearchableDropdown value={requestedBy} options={USERS} placeholder="Select User..." onChange={setRequestedBy} />
+                    </div>
+                  </div>
+                  <div className="input-inline-row">
+                    <label>Reference</label>
+                    <div className="input-wrap"><input type="text" value={reference} onChange={e => setReference(e.target.value)} /></div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="card">
+                <div className="card-header"><i className="fa-solid fa-gear" /> Details</div>
+                <div className="card-body">
+                  <div className="input-inline-row">
+                    <label>Order Mode</label>
+                    <div className="input-wrap">
+                      <SearchableDropdown value={orderMode} options={MODES} placeholder="Select Mode..." onChange={setOrderMode} />
+                    </div>
+                  </div>
+                  <div className="input-inline-row">
+                    <label>Branch</label>
+                    <div className="input-wrap">
+                      <SearchableDropdown value={branch} options={branchOptions} placeholder="Select Branch..." onChange={setBranch} />
+                    </div>
+                  </div>
+                  <div className="input-inline-row">
+                    <label>Godown</label>
+                    <div className="input-wrap">
+                      <SearchableDropdown value={godown} options={godownOptions} placeholder="Select Godown..." onChange={handleGodownChange} />
+                    </div>
+                  </div>
+                  <div className="input-inline-row">
+                    <label>Payment</label>
+                    <div className="input-wrap">
+                      <SearchableDropdown value={payment} options={PAYMENTS} placeholder="Select Terms..." onChange={setPayment} />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="card" style={{ flex: 1 }}>
+              <div className="card-header" style={{ justifyContent: 'space-between' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}><i className="fa-solid fa-list" /> Purchase Order Line Items</div>
+                <button className="po-btn po-btn-primary po-btn-sm" onClick={handleAddRow}><i className="fa-solid fa-plus" /> Add Item Row</button>
+              </div>
+              <div className="table-wrap">
+                <table>
+                  <colgroup>
+                    <col style={{ width: '4%' }} /><col style={{ width: '40%' }} /><col style={{ width: '7%' }} />
+                    <col style={{ width: '8%' }} /><col style={{ width: '9%' }} /><col style={{ width: '10%' }} />
+                    <col style={{ width: '6%' }} /><col style={{ width: '10%' }} /><col style={{ width: '10%' }} />
+                    <col style={{ width: '4%' }} />
+                  </colgroup>
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>ITEM / DESCRIPTION</th>
+                      <th>UNIT</th>
+                      <th>QTY</th>
+                      <th>PRICE</th>
+                      <th>TAXABLE</th>
+                      <th>VAT%</th>
+                      <th>VAT AMT</th>
+                      <th>LINE TOTAL</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {lines.map((l, i) => {
+                      const gross = (Number(l.qty) || 0) * (Number(l.price) || 0);
+                      const vatAmt = gross * ((Number(l.vatPct) || 0) / 100);
+                      const total = gross + vatAmt;
+                      const isOverStock = l.qty > l.maxQty;
+
+                      return (
+                        <tr key={l.id}>
+                          <td className="text-muted">{i + 1}</td>
+                          <td style={{ padding: '0 4px', textAlign: 'left' }}>
+                            <SearchableDropdown
+                              value={l.code}
+                              options={itemOptions}
+                              placeholder="Select item..."
+                              onChange={(val) => handleItemSelect(l.id, val)}
+                              onCreateNew={(q) => setNewItemDraft({ rowId: l.id, query: q })}
+                              createLabel="Add new item"
+                            />
+                          </td>
+                          <td className="text-muted">{l.unit || '—'}</td>
+                          <td>
+                            <input
+                              type="number"
+                              className={`text-right ${isOverStock ? 'error' : ''}`}
+                              value={l.qty || ''}
+                              placeholder="0"
+                              onChange={(e) => handleQtyChange(l.id, Number(e.target.value))}
+                              title={isOverStock ? `Warning: Only ${l.maxQty} available in this warehouse.` : ''}
+                            />
+                          </td>
+                          <td>
+                            <div style={{ position: 'relative' }}>
+                              <PriceInput className="text-right" value={l.price} onChange={(val) => handlePriceChange(l.id, val)} />
+                              {l.code && (
+                                <span
+                                  className={`price-source-badge ${l.isSupplierPrice ? 'supplier' : 'standard'}`}
+                                  title={l.isSupplierPrice ? 'This supplier\'s negotiated price' : 'No supplier-specific price on file — showing standard/catalog price'}
+                                >
+                                  {l.isSupplierPrice ? 'Supplier' : 'Standard'}
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="text-bold text-right">{fmt(gross)}</td>
+                          <td><input type="number" value={l.vatPct || ''} placeholder="0" onChange={(e) => handleVatChange(l.id, Number(e.target.value))} /></td>
+                          <td className="text-bold text-right">{fmt(vatAmt)}</td>
+                          <td className="text-bold text-primary text-right">{fmt(total)}</td>
+                          <td><button className="icon-btn" onClick={() => handleDeleteRow(l.id)}><i className="fa-solid fa-minus" /></button></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+          </div>
+
+          <div className="bottom-grid">
+            <div className="card">
+              <div className="card-header" style={{ justifyContent: 'space-between' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}><i className="fa-solid fa-circle-info" /> Delivery Notes & Instructions</div>
+                <button className="po-btn po-btn-sm" style={{ color: 'var(--text)' }}>عربي / EN</button>
+              </div>
+              <div className="card-body" style={{ gap: 6 }}>
+                <div className="form-row" style={{ height: '100%' }}>
+                  <label>Remarks / Special Instructions</label>
+                  <textarea value={remarks} onChange={e => setRemarks(e.target.value)} />
+                </div>
+                <input type="text" value={saveState === 'error' ? saveError : 'SAR Zero Only'} readOnly style={{ marginTop: 4, fontWeight: 600, fontSize: 11, color: saveState === 'error' ? 'var(--danger)' : undefined }} />
+              </div>
+            </div>
+
+            <div className="summary-box">
+              <div className="summary-row"><span>Subtotal:</span><span>SAR {fmt(totals.sub)}</span></div>
+              <div className="summary-row"><span>Freight / Extra Charges:</span><span>0</span></div>
+              <div className="summary-row"><span>Taxable Amount:</span><span>SAR {fmt(totals.taxable)}</span></div>
+              <div className="summary-row"><span>VAT:</span><span>SAR {fmt(totals.vat)}</span></div>
+              <div className="summary-row total"><span>PO Total:</span><span>SAR {fmt(totals.total)}</span></div>
+            </div>
+          </div>
+
+          <div className="footer">
+            <div className="status-badge">{saveState === 'saving' ? 'Saving…' : docStatus}</div>
+            <div className="footer-actions">
+              <button className="po-btn"><i className="fa-solid fa-print" /> Print</button>
+              <button className="po-btn" disabled={saveState === 'saving'} onClick={() => persistPurchaseOrder('Draft')}>Save Draft</button>
+              <button className="po-btn po-btn-primary" disabled={saveState === 'saving'} onClick={() => persistPurchaseOrder('Approved')}>Approve PO</button>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+      {newItemDraft && (
+        <NewItemModal
+          initialDesc={newItemDraft.query}
+          onCancel={() => setNewItemDraft(null)}
+          onSave={(item) => {
+            // Apply the new item straight into the line here (rather than via
+            // handleItemSelect) since setStockItems hasn't committed yet and
+            // handleItemSelect would look the item up in the old list.
+            setStockItems((prev) => [...prev, item]);
+            const availableQty = getStockQty(item, godown);
+            const { price, isSupplierPrice } = getPriceForSupplier(supplierId, item);
+            setLines((prev) => prev.map(l => l.id === newItemDraft.rowId ? {
+              ...l,
+              code: item.code,
+              desc: item.desc,
+              unit: item.unit,
+              price,
+              isSupplierPrice,
+              qty: 0,
+              vatPct: 0,
+              maxQty: availableQty,
+            } : l));
+            setNewItemDraft(null);
+          }}
+        />
+      )}
+
+      {newSupplierQuery !== null && (
+        <NewSupplierModal
+          initialName={newSupplierQuery}
+          onCancel={() => setNewSupplierQuery(null)}
+          onSave={(supplier) => {
+            setSuppliers((prev) => [...prev, supplier]);
+            handleSupplierChange(supplier.id);
+            setSupplierUnlocked(false);
+            setNewSupplierQuery(null);
+          }}
+        />
+      )}
+    </>
   );
 }

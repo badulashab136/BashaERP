@@ -4,22 +4,23 @@
    (.emp-) and src/importdata/importData.css (.imp-). */
 
 .pur-page {
-    /* "Light" teal theme — soft, barely-there surfaces with the teal accent
-       reserved for text, icons, focus rings and totals rather than big
-       colored fills. Inputs stay underline-only (see .pur-u-in below); only
-       the palette, card/shadow treatment, and table header style changed. */
-    --pur-primary: #0f766e;
-    --pur-primary-dark: #115e59;
-    --pur-primary-light: #f0fdfa;
-    --pur-primary-tint: #ccfbf1;
-    --pur-primary-border: #99f6e4;
+    /* Same blue accent, borders, text and background tokens as the app
+       shell's sidebar/topbar (src/shell/sidebar.css: --primary / --border /
+       --text / --muted / --bg), so Purchasing reads as part of the same app
+       rather than its own separately-themed module. Inputs stay
+       underline-only (see .pur-u-in below); only the accent color changed. */
+    --pur-primary: #1e40af;
+    --pur-primary-dark: #1e3a8a;
+    --pur-primary-light: #eff6ff;
+    --pur-primary-tint: #dbeafe;
+    --pur-primary-border: #bfdbfe;
     --pur-success: #059669;
     --pur-danger: #dc2626;
     --pur-warn: #b45309;
     --pur-info: #0369a1;
-    --pur-border: #eef2f7;
-    --pur-text: #1e293b;
-    --pur-muted: #64748b;
+    --pur-border: #e5e7eb;
+    --pur-text: #1f2937;
+    --pur-muted: #6b7280;
     --pur-hint: #94a3b8;
     --pur-bg: #f8fafc;
     --pur-shadow-soft: 0 1px 2px rgba(15, 23, 42, 0.03);
@@ -56,11 +57,11 @@
     padding: 0;
     margin: -18px -20px;
     width: calc(100% + 40px);
-    min-height: calc(100% + 36px);
+    height: calc(100% + 36px);
 }
 .pur-embedded .pur-shell {
     width: 100%;
-    min-height: 100%;
+    height: 100%;
     align-self: stretch;
     border-left: none;
     border-right: none;
@@ -82,7 +83,6 @@
 
 .pur-title-cluster { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .pur-title-en { font-size: 13.5px; font-weight: 700; color: #0f172a; }
-.pur-title-ar { font-family: 'Cairo', sans-serif; font-size: 14px; font-weight: 700; color: var(--pur-primary); }
 
 .pur-page button.pur-btn {
     padding: 5px 10px;
@@ -96,47 +96,69 @@
     transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
 }
 .pur-page button.pur-btn:hover { background: var(--pur-primary-light); border-color: var(--pur-primary-border); color: var(--pur-primary); }
-.pur-page button.pur-btn.pur-primary { background: var(--pur-primary); color: #ffffff; border-color: var(--pur-primary); }
-.pur-page button.pur-btn.pur-primary:hover { background: var(--pur-primary-dark); }
+.pur-page button.pur-btn.pur-primary { background: var(--pur-primary); color: #ffffff; border-color: var(--pur-primary); box-shadow: 0 1px 2px rgba(30, 64, 175, 0.25); }
+.pur-page button.pur-btn.pur-primary:hover { background: var(--pur-primary-dark); border-color: var(--pur-primary-dark); }
 .pur-page button.pur-btn.pur-danger { color: var(--pur-danger); border-color: #fecaca; }
 .pur-page button.pur-btn.pur-danger:hover { background: #fef2f2; }
 .pur-page button.pur-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-.pur-page button.pur-btn.pur-xs { padding: 2px 7px; font-size: 9.5px; }
+/* Company Profile's header/action buttons (.cp-btn) use one size everywhere
+   — no separate "xs" shrink — so match that here too: the .pur-xs modifier
+   now sizes the same as the base .pur-btn instead of shrinking it. */
+.pur-page button.pur-btn.pur-xs { padding: 5px 10px; font-size: 11px; }
 
-/* Tab bar for the four Purchasing sections */
-.pur-tab-bar { display: flex; gap: 2px; padding: 0 14px; background: #ffffff; border-bottom: 1px solid var(--pur-border); flex-wrap: wrap; }
-.pur-page button.pur-tab-btn { padding: 8px 12px; border: none; background: none; border-bottom: 2px solid transparent; font-size: 11px; font-weight: 600; color: var(--pur-muted); cursor: pointer; white-space: nowrap; }
+/* Tab bar for the four Purchasing sections — merged into the form
+   toolbar's own row (.pur-head-with-tabs) instead of its own full-width bar
+   above it, so the tabs and the Saved/CSV/JSON/+New cluster share one line. */
+.pur-page button.pur-tab-btn { padding: 6px 10px; border: none; background: none; border-bottom: 2px solid transparent; font-size: 11px; font-weight: 600; color: var(--pur-muted); cursor: pointer; white-space: nowrap; }
 .pur-page button.pur-tab-btn:hover { color: var(--pur-primary); }
 .pur-page button.pur-tab-btn.pur-active { color: var(--pur-primary); border-bottom-color: var(--pur-primary); }
 
-.pur-workspace { padding: 10px 12px; background: #f8fafc; display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; }
+.pur-head-with-tabs { padding-left: 6px; }
+.pur-tab-bar-inline { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
+.pur-head-doc-tag { margin-left: 10px; padding: 2px 9px; border-radius: 100px; background: var(--pur-primary-tint); color: var(--pur-primary-dark); font-size: 10px; font-weight: 700; white-space: nowrap; }
+
+.pur-workspace { padding: 10px 12px; background: #f8fafc; display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; overflow: hidden; }
 
 .pur-sec-box { background: #ffffff; border: 1px solid var(--pur-border); border-radius: 6px; overflow: hidden; box-shadow: var(--pur-shadow-soft); }
 
-.pur-dir-box { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .pur-dir-table-wrap { flex: 1; overflow-y: auto; min-height: 160px; }
 
-.pur-sec-head { background: var(--pur-primary-light); border-bottom: 1px solid var(--pur-primary-border); padding: 5px 10px; display: flex; justify-content: space-between; align-items: center; font-size: 10.5px; font-weight: 700; color: var(--pur-primary); }
-.pur-sec-head .pur-ar { font-family: 'Cairo', sans-serif; font-size: 11px; }
-.pur-sec-body { padding: 9px 12px; display: flex; flex-direction: column; gap: 8px; }
+.pur-sec-head { background: var(--pur-primary-light); border-bottom: 1px solid var(--pur-primary-border); padding: 7px 12px; display: flex; justify-content: space-between; align-items: center; font-size: 11px; font-weight: 700; color: var(--pur-primary-dark); }
+.pur-sec-head-title { display: flex; align-items: center; gap: 7px; }
+.pur-sec-head-icon { width: 22px; height: 22px; border-radius: 6px; background: #ffffff; color: var(--pur-primary); display: inline-flex; align-items: center; justify-content: center; font-size: 10.5px; flex-shrink: 0; }
+.pur-sec-body { padding: 9px 12px; display: flex; flex-direction: column; gap: 6px; }
 
-.pur-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
-.pur-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 12px; }
-.pur-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 12px; }
+/* Company Profile–style compact grid: fields sit label-above-value in a
+   2/3/4 side-by-side column grid, same as src/company/companyProfile.css
+   (.cp-grid-2/3 + .cp-f-grp) — no bilingual EN/AR label pairing, just the
+   compact card layout. */
+.pur-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 12px; }
+.pur-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px 10px; }
+.pur-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px 10px; }
 
+/* Label-above-value fields (not inline label-left/value-right). */
 .pur-f-grp { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.pur-f-lbl { display: flex; justify-content: space-between; font-size: 9.5px; font-weight: 600; color: var(--pur-muted); }
-.pur-f-lbl .pur-ar { font-family: 'Cairo', sans-serif; font-size: 9.5px; color: #94a3b8; }
+.pur-f-lbl { display: block; font-size: 9.5px; font-weight: 600; color: var(--pur-muted); white-space: normal; }
+.pur-f-lbl span { display: inline; }
+
+/* Supplier closing-balance line, shown under the Supplier Name picker once a
+   supplier is selected. */
+.pur-balance-row { display: flex; justify-content: space-between; gap: 6px; margin-top: 2px; padding: 3px 6px; background: var(--pur-bg); border: 1px solid var(--pur-border); border-radius: 4px; font-size: 9.5px; color: var(--pur-muted); }
+.pur-balance-due { font-weight: 700; color: var(--pur-warn); }
+.pur-balance-clear { font-weight: 700; color: var(--pur-success); }
+
+/* Qty input flagged when it exceeds what's actually in the selected godown. */
+.pur-page input.pur-u-in.pur-qty-over { border-bottom-color: var(--pur-danger) !important; background: #fef2f2; color: var(--pur-danger); }
 
 .pur-page input.pur-u-in, .pur-page select.pur-u-sel, .pur-page textarea.pur-u-ta {
     width: 100%;
     min-width: 0;
     border: none;
-    border-bottom: 1.5px solid #cbd5e1;
+    border-bottom: 1.5px solid transparent;
     background: transparent;
-    padding: 3px 2px;
+    padding: 2px 2px;
     font-size: 10.5px;
-    font-weight: 500;
+    font-weight: 600;
     color: #0f172a;
     outline: none;
     border-radius: 0;
@@ -150,7 +172,8 @@
 .pur-page table.pur-l-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .pur-page table.pur-l-table th { background: #f8fafc; color: var(--pur-muted); font-size: 9px; font-weight: 700; padding: 5px 8px; border-bottom: 1px solid var(--pur-border); border-right: 1px solid var(--pur-border); text-align: left; text-transform: uppercase; letter-spacing: 0.4px; white-space: nowrap; }
 .pur-page table.pur-l-table th:last-child { border-right: none; }
-.pur-page table.pur-l-table td { padding: 5px 8px; border-bottom: 1px solid #f1f5f9; font-size: 10.5px; vertical-align: middle; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pur-page table.pur-l-table td { padding: 5px 8px; border-bottom: 1px solid #f1f5f9; border-right: 1px solid var(--pur-border); font-size: 10.5px; vertical-align: middle; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pur-page table.pur-l-table td:last-child { border-right: none; }
 /* Supplier is the column people actually scan for, across every Purchasing
    directory (PO / Goods in Transit / GRN / Purchase Invoice) — give it a
    consistently larger share than the narrower No./Date/Status/Actions
@@ -179,10 +202,26 @@
 
 /* Modal (create/view popup, shared across all four tabs) */
 .pur-modal-bg { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); z-index: 999; display: flex; align-items: center; justify-content: center; padding: 16px; }
-.pur-modal-box { width: 1100px; max-width: 97vw; height: 94vh; max-height: 94vh; background: #ffffff; border: 1px solid var(--pur-border); border-radius: 8px; overflow: hidden; box-shadow: 0 16px 36px rgba(15, 23, 42, 0.16); display: flex; flex-direction: column; }
-.pur-modal-head { padding: 8px 12px; background: var(--pur-primary-light); border-bottom: 1px solid var(--pur-primary-border); display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 400; color: var(--pur-primary); flex-shrink: 0; }
+/* No fixed height: the modal hugs its content (so a mostly-empty form, e.g.
+   one blank line item, stays short instead of stretching into a big dead
+   gap) and only clamps to max-height — and the line-items table only then
+   starts shrinking/scrolling — once the content actually needs more room
+   than the screen has. */
+.pur-modal-box { width: 1100px; max-width: 97vw; max-height: 94vh; background: #ffffff; border: 1px solid var(--pur-border); border-radius: 8px; overflow: hidden; box-shadow: 0 16px 36px rgba(15, 23, 42, 0.16); display: flex; flex-direction: column; }
+.pur-modal-head { padding: 8px 12px; background: #ffffff; border-bottom: 1px solid var(--pur-border); display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 400; color: var(--pur-text); flex-shrink: 0; }
 .pur-modal-close { border: none; background: none; color: var(--pur-primary); font-weight: 700; cursor: pointer; font-size: 13px; line-height: 1; }
-.pur-modal-body { padding: 10px 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; }
+.pur-modal-body { padding: 10px 12px; overflow: hidden; display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; background: var(--pur-bg); }
+/* Fit-to-screen: the header cards, bottom notes/summary grid and signatures
+   row keep their natural size and never scroll; only the line-items table
+   grows to fill the remaining space and scrolls internally, with its header
+   row pinned — so the whole document fits one screen without a page-level
+   scrollbar, the way a printed form would. */
+.pur-modal-body .pur-po-grid-3,
+.pur-modal-body .pur-po-grid-2,
+.pur-modal-body .pur-po-bottom-grid { flex-shrink: 0; }
+.pur-sec-box.pur-sec-box-grow { flex: 1; min-height: 120px; display: flex; flex-direction: column; }
+.pur-sec-box.pur-sec-box-grow .pur-lines-table-wrap { flex: 1; min-height: 0; overflow-y: auto; }
+.pur-sec-box.pur-sec-box-grow table.pur-lines-table thead th { position: sticky; top: 0; z-index: 2; color: var(--pur-primary); }
 .pur-modal-foot { padding: 8px 12px; background: #f8fafc; border-top: 1px solid var(--pur-border); display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-shrink: 0; flex-wrap: wrap; }
 
 /* Line-items grid, inside the modal */
@@ -201,7 +240,8 @@
    tab (PO/GIT/GRN/Purchase Invoice) — this is more specific than the
    per-cell .pur-text-right class some numeric cells also carry, so it wins
    there too rather than needing those classes removed one by one. */
-.pur-page table.pur-lines-table td { padding: 3px 6px; border-bottom: 1px solid #f1f5f9; font-size: 10px; vertical-align: middle; text-align: center; }
+.pur-page table.pur-lines-table td { padding: 3px 6px; border-bottom: 1px solid #f1f5f9; border-right: 1px solid var(--pur-border); font-size: 10px; vertical-align: middle; text-align: center; }
+.pur-page table.pur-lines-table td:last-child { border-right: none; }
 /* Line-table inputs/selects reuse the same underline style (.pur-u-in /
    .pur-u-sel) as every other field in the app — this just tightens their
    fit inside a narrow table cell. */
@@ -212,15 +252,16 @@
     font-size: 10px;
     padding: 2px 2px;
     text-align: center;
+    border-bottom-color: #d1d5db;
 }
 .pur-line-del { border: none; background: none; color: var(--pur-danger); cursor: pointer; font-size: 11px; opacity: 0.7; transition: opacity 0.15s ease; }
 .pur-line-del:hover { opacity: 1; }
 .pur-totals-row { display: flex; justify-content: flex-end; gap: 18px; padding: 6px 4px 2px; font-size: 10.5px; flex-wrap: wrap; }
 .pur-totals-row b { color: var(--pur-text); }
 
-/* Purchase Order input form — two-column header layout, order summary box */
-.pur-modal-box.pur-po-box { width: 1260px; }
+/* Purchase Order input form — three-card header layout, order summary box */
 .pur-po-grid-2 { display: grid; grid-template-columns: 1.25fr 1fr; gap: 10px; align-items: start; }
+.pur-po-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-items: start; }
 .pur-po-number { font-weight: 700; color: var(--pur-primary); }
 .pur-po-fx { font-weight: 700; color: var(--pur-primary); }
 .pur-po-code { font-weight: 600; color: var(--pur-primary); white-space: nowrap; }
@@ -229,16 +270,23 @@
 .pur-po-bottom-grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 10px; align-items: start; }
 
 .pur-sum-box { background: var(--pur-primary-light); border: 1px solid var(--pur-primary-border); border-radius: 5px; padding: 9px 12px; }
-.pur-sum-row { display: flex; justify-content: space-between; padding: 3px 0; font-size: 10.5px; }
+.pur-sum-row { display: flex; justify-content: space-between; align-items: center; padding: 3px 0; font-size: 10.5px; }
 .pur-sum-row span:last-child { font-weight: 600; }
+.pur-sum-row input.pur-sum-freight-in { width: 100px; flex: 0 0 auto; text-align: right; font-weight: 600; }
 .pur-sum-row.pur-total { border-top: 1px solid var(--pur-primary-border); margin-top: 5px; padding-top: 6px; font-size: 12.5px; }
 .pur-sum-row.pur-total span { font-weight: 700; color: var(--pur-primary); }
 
+@media (max-width: 1100px) {
+    .pur-po-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 1100px) {
+    .pur-po-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (max-width: 900px) {
-    .pur-po-grid-2, .pur-po-bottom-grid { grid-template-columns: 1fr; }
+    .pur-po-grid-2, .pur-po-grid-3, .pur-po-bottom-grid { grid-template-columns: 1fr; }
 }
 @container (max-width: 900px) {
-    .pur-po-grid-2, .pur-po-bottom-grid { grid-template-columns: 1fr; }
+    .pur-po-grid-2, .pur-po-grid-3, .pur-po-bottom-grid { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 900px) {
@@ -246,4 +294,30 @@
 }
 @container (max-width: 900px) {
     .pur-grid-2, .pur-grid-3, .pur-grid-4, .pur-filter-row { grid-template-columns: 1fr; }
+}
+
+/* ── Supplier/Item picker (ManagedDropdown) — teal accent ──
+   The canonical dropdown system (Dropdown.css) hard-codes its accent as
+   blue (#1d4ed8 etc.) so every other module's dropdown keeps that look.
+   The trigger + chevron live in-flow inside .pur-page, so they're scoped
+   below normally; the menu itself is portaled straight to document.body
+   (see ManagedDropdown.tsx), so it carries its own "pur-dd-menu" marker
+   class instead, passed in via the menuClassName prop. */
+.pur-page .erp-dropdown-trigger:focus,
+.pur-page .erp-dropdown.open .erp-dropdown-trigger { border-bottom-color: var(--pur-primary); }
+.pur-page .erp-dropdown.open .erp-dropdown-chevron { color: var(--pur-primary); }
+
+.pur-dd-menu .erp-dropdown-item.selected { background: var(--pur-primary-light); color: var(--pur-primary); }
+.pur-dd-menu .erp-dropdown-item.selected:hover { background: var(--pur-primary-tint); }
+.pur-dd-menu .erp-dropdown-item.selected .erp-dropdown-item-name { color: var(--pur-primary); }
+.pur-dd-menu .erp-dropdown-check { color: var(--pur-primary); }
+.pur-dd-menu .erp-dropdown-add-new { color: var(--pur-primary); }
+.pur-dd-menu button.erp-dropdown-icon-btn:hover { background: var(--pur-primary-light); color: var(--pur-primary); }
+
+@media print {
+    .pur-modal-bg { position: static; background: none; padding: 0; }
+    .pur-modal-box { width: 100% !important; max-width: 100%; height: auto; max-height: none; box-shadow: none; border: none; border-radius: 0; }
+    .pur-modal-close, .pur-modal-foot, .pur-sec-head button, .pur-line-del, .pur-row-actions { display: none !important; }
+    .pur-modal-body { overflow: visible; background: #fff; }
+    .pur-filter-row, .pur-tab-bar-inline, .pur-top-bar { display: none !important; }
 }

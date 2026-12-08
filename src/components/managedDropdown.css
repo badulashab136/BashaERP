@@ -1,26 +1,19 @@
 /* ManagedDropdown reuses the canonical erp-dropdown-* classes/markup from
    Dropdown.css for everything a plain dropdown already looks like (trigger,
    chevron, menu, item rows, selected state, check mark) — see the comment
-   atop ManagedDropdown.tsx. This file only adds the two things that style
-   doesn't cover: a standalone search box pinned to the top of the menu
-   (Dropdown/SearchableDropdown put search *in* the trigger itself, which
-   ManagedDropdown can't do since its trigger is a picker button, not a text
-   field), and sizing for the wrapper/menu that's specific to this variant. */
+   atop ManagedDropdown.tsx. The trigger is now a real text input (typing in
+   it filters the list directly, combobox-style, same as SearchableDropdown),
+   so this file only adds sizing for the wrapper/menu/row-actions that's
+   specific to this variant — there's no separate in-menu search box anymore. */
 
 .mdd-wrap { width: 100%; min-width: 0; }
 
 /* The canonical .erp-dropdown-menu scrolls as one block (fine for a plain
-   option list) — here the search box and "+ Add New" row need to stay
-   pinned above the list instead of scrolling away with it, so this turns
-   the menu into a flex column and gives just .mdd-list its own scroll. */
+   option list) — here the "+ Add New" row needs to stay pinned above the
+   list instead of scrolling away with it, so this turns the menu into a
+   flex column and gives just .mdd-list its own scroll. */
 .mdd-panel { display: flex; flex-direction: column; max-height: 300px; overflow: hidden; }
 .mdd-panel > button.erp-dropdown-add-new { flex-shrink: 0; }
 .mdd-list { max-height: 240px; overflow-y: auto; flex: 1; min-height: 0; }
-
-.mdd-search {
-    border: 1px solid #e5e7eb; border-radius: 6px; margin: 0 0 4px; padding: 7px 10px;
-    font-size: 11.5px; outline: none; font-family: inherit; color: #111827; flex-shrink: 0;
-}
-.mdd-search:focus { border-color: #6366f1; }
 
 .mdd-row-actions { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }

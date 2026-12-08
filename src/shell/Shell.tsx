@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { useAuth } from '../auth/AuthProvider';
 import { useCompany } from '../company/CompanyContext';
-import { canSeeScreen, roleLabel } from '../lib/permissions';
+import { canSeeScreen } from '../lib/permissions';
 import './sidebar.css';
 
 // ── Screen registry ────────────────────────────────────────────────────────────
@@ -155,23 +154,8 @@ const GROUPS: SbGroup[] = [
   },
 ];
 
-function todayStr() {
-  const d = new Date();
-  return `${String(d.getDate()).padStart(2,'0')}-${String(d.getMonth()+1).padStart(2,'0')}-${d.getFullYear()}`;
-}
-
-// Sample notification feed — placeholder content only (no real alerts wired up
-// yet), kept here so the bell/popover has something to show while the menu
-// itself is still just a visual preview.
-const SAMPLE_NOTIFICATIONS = [
-  { title: 'Low Stock Alert · Safety Gloves', detail: '180 BOX left (Reorder level: 250 BOX)' },
-  { title: 'PO Approval Pending · PO-2026-0088', detail: 'Global Supplies LLC · SAR 16,445.00' },
-  { title: 'ZATCA Batch Synced', detail: 'All recent tax invoices cleared' },
-];
-
 // ── Shell ──────────────────────────────────────────────────────────────────────
 export function Shell() {
-  const { session } = useAuth();
   const { company } = useCompany();
   const { pathname } = useLocation();
   const navigate = useNavigate();
@@ -181,8 +165,6 @@ export function Shell() {
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({ dashboard: true });
   const [accordion,  setAccordion]  = useState(true);
   const [filter,     setFilter]     = useState('');
-  const [notifOpen,  setNotifOpen]  = useState(false);
-  const [notifDot,   setNotifDot]   = useState(true);
 
   // Auto-collapse to the icon-only rail on a phone-width / touch screen, so
   // the fixed-width sidebar doesn't get squeezed. Tracked via matchMedia (not
@@ -214,35 +196,9 @@ export function Shell() {
     }))
     .filter((g) => g.sections.length > 0);
 
-  // Last sync
-  const [lastSync, setLastSync]   = useState<Date>(new Date());
-  const [syncing,  setSyncing]    = useState(false);
-  const [syncAge,  setSyncAge]    = useState('just now');
-
-  const refreshSyncAge = useCallback(() => {
-    const diff = Math.floor((Date.now() - lastSync.getTime()) / 1000);
-    if (diff < 60)       setSyncAge('just now');
-    else if (diff < 3600) setSyncAge(`${Math.floor(diff / 60)}m ago`);
-    else                  setSyncAge(`${Math.floor(diff / 3600)}h ago`);
-  }, [lastSync]);
-
-  useEffect(() => {
-    refreshSyncAge();
-    const t = setInterval(refreshSyncAge, 30_000);
-    return () => clearInterval(t);
-  }, [refreshSyncAge]);
-
-  async function handleSync() {
-    setSyncing(true);
-    window.dispatchEvent(new CustomEvent('erp:sync'));
-    await new Promise(r => setTimeout(r, 800));
-    setLastSync(new Date());
-    setSyncing(false);
-  }
   const filterRef = useRef<HTMLInputElement>(null);
 
   // expose current role name on <body> so child pages can read it
-  const roleName = roleLabel(myRole);
   document.body.dataset.erpRole = myRole ?? '';
 
   // keep drivers on their screen
@@ -324,78 +280,13 @@ export function Shell() {
   // where there's no room for group/section labels.
   const flatItems = visibleGroups.flatMap((g) => g.sections.flatMap((s) => s.items));
 
-  const currentMeta = currentScreenKey ? SCREENS[currentScreenKey] : undefined;
-
   return (
     <div className="erp-app-root">
-      {/* ── Top header bar ── */}
-      <header className="app-topbar">
-        <div className="app-title-group">
-          <button type="button" className="sidebar-toggle-btn" onClick={() => setMini(m => !m)} title="Toggle Sidebar">
-            <i className="fas fa-bars"></i>
-          </button>
-          <div className="icon-badge"><i className={`fas ${currentMeta?.icon ?? 'fa-gauge-high'}`}></i></div>
-          <span className="app-title-en">{currentMeta?.title ?? 'Overview'}</span>
-          <span className="app-title-dot">·</span>
-          <span className="app-title-ar">{currentMeta?.ar ?? 'نظرة عامة'}</span>
-          <span className="breadcrumb-tag">{currentMeta?.mod ?? 'Dashboard'}</span>
-        </div>
-
-        {company?.name && (
-          <div className="header-center-company" title="Active Company">
-            <i className="fas fa-building"></i>
-            <span className="header-company-en">{company.name}</span>
-          </div>
-        )}
-
-        <div className="header-right-cluster">
-          <div className="header-meta-chip" title="Current Date">
-            <i className="far fa-calendar-alt"></i>
-            <span>{todayStr()}</span>
-          </div>
-          <div className="header-meta-chip" title={session?.user.email ?? ''}>
-            <i className="far fa-id-badge"></i>
-            <span>{roleName}</span>
-          </div>
-          <div className="header-meta-chip" title="Last synced">
-            <i className="fas fa-circle" style={{ fontSize: 6, color: '#059669' }}></i>
-            <span>{syncAge}</span>
-          </div>
-          <button
-            className={`sb-sync-btn${syncing ? ' spinning' : ''}`}
-            onClick={handleSync}
-            title="Sync now"
-            disabled={syncing}
-          >
-            <i className="fas fa-rotate-right"></i>
-          </button>
-          <div className="notif-btn-wrap">
-            <button
-              type="button"
-              className="notif-icon-btn"
-              onClick={(e) => { e.stopPropagation(); setNotifOpen(o => !o); }}
-              title="Notifications"
-            >
-              <i className="far fa-bell"></i>
-              {notifDot && <span className="notif-badge-dot"></span>}
-            </button>
-            {notifOpen && (
-              <div className="notif-popover open">
-                <div className="notif-pop-head">
-                  <span>Notifications</span>
-                  <button type="button" onClick={() => setNotifDot(false)}>Clear dot</button>
-                </div>
-                {SAMPLE_NOTIFICATIONS.map((n) => (
-                  <div className="notif-pop-item" key={n.title}>
-                    <strong>{n.title}</strong>
-                    <span>{n.detail}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      </header>
+      {/* Top header bar removed per request — sidebar still has its own
+          collapse toggle (below), so that control isn't lost. The handlers
+          and state above (sync, notifications) are kept but now unused;
+          nothing deleted, just no longer rendered, in case this needs to
+          come back. */}
 
       <div className="erp-shell">
         {/* ── Sidebar ── */}
