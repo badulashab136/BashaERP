@@ -158,7 +158,10 @@ export function PurchaseOrderPrint() {
         .print-toolbar-left { display: flex; align-items: center; gap: 8px; color: var(--primary); font-weight: 600; }
         .print-pill { font-size: 11px; font-weight: 500; padding: 2px 8px; border-radius: 999px; background: #eff6ff; color: var(--primary); border: 1px solid #bfdbfe; }
         .toolbar-btn { padding: 6px 12px; border-radius: 5px; border: 1px solid var(--primary); background: var(--primary); color: #fff; font-size: 11.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
-        .page { width: 210mm; min-height: 297mm; background: #fff; box-shadow: 0 4px 20px rgba(0,0,0,.15); padding: 15mm 12mm; position: relative; font-size: 11px; color: var(--text); }
+        .page { width: 210mm; min-height: 297mm; background: #fff; box-shadow: 0 4px 20px rgba(0,0,0,.15); padding: 15mm 12mm; position: relative; font-size: 11px; color: var(--text); display: flex; flex-direction: column; }
+        /* Signatures and footer sit at the foot of the sheet, however short
+           the document is, rather than floating under the summary. */
+        .page-bottom { margin-top: auto; }
         .header-top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px; }
         .company-info-block { display: flex; flex-direction: column; gap: 6px; }
         .company-name-lang { display: flex; align-items: center; gap: 15px; font-size: 22px; font-weight: 700; color: #0f172a; }
@@ -204,7 +207,7 @@ export function PurchaseOrderPrint() {
         .summary-row span:last-child { font-weight: 600; }
         .summary-row.total { border-top: 1px solid var(--border); padding-top: 5px; margin-top: 5px; font-size: 12px; color: var(--primary); font-weight: 700; }
         .summary-note { margin-top: 6px; font-size: 9px; color: var(--muted); font-style: italic; line-height: 1.4; }
-        .signatures { display: flex; justify-content: space-between; gap: 20px; margin-top: 20px; padding-top: 15px; border-top: 1px solid var(--border); }
+        .signatures { display: flex; justify-content: space-between; gap: 20px; padding-top: 15px; border-top: 1px solid var(--border); }
         .sig-block { flex: 1; text-align: center; }
         .sig-title { font-size: 10px; font-weight: 600; color: var(--primary); margin-bottom: 2px; }
         .sig-name { font-size: 9.5px; color: var(--text); font-weight: 500; }
@@ -213,7 +216,7 @@ export function PurchaseOrderPrint() {
         @media print {
           .po-print { background: #fff; padding: 0; display: block; }
           .print-toolbar { display: none !important; }
-          .page { width: 100%; min-height: auto; box-shadow: none; padding: 5mm 8mm; }
+          .page { width: 100%; min-height: 296mm; box-shadow: none; padding: 8mm 8mm; }
           .box-header, .po-print th, .summary-box .box-body, .reg-badge {
             -webkit-print-color-adjust: exact; print-color-adjust: exact;
           }
@@ -445,6 +448,7 @@ export function PurchaseOrderPrint() {
             </div>
           </div>
 
+          <div className="page-bottom">
           <div className="signatures">
             <div className="sig-block">
               <div className="sig-title">Prepared By <span style={{ fontFamily: 'Cairo, sans-serif', fontWeight: 'normal', fontSize: 9 }}>(أعدت بواسطة)</span></div>
@@ -468,6 +472,7 @@ export function PurchaseOrderPrint() {
           <div className="print-footer">
             <span>{company?.footer_en || addressLine}</span>
             <span>Printed on: {asDisplayDate(new Date().toISOString().slice(0, 10))}</span>
+          </div>
           </div>
         </div>
       </div>
