@@ -1360,6 +1360,8 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
         .mode-badge { display: inline-flex; align-items: center; gap: 5px; margin-left: 8px; padding: 2px 8px; border-radius: 10px; font-size: 10px; font-weight: 600; border: 1px solid; }
         .mode-badge i { font-size: 9px; }
         .mode-badge-cur { font-weight: 700; padding-left: 5px; margin-left: 1px; border-left: 1px solid currentColor; opacity: .85; }
+        /* Grey, not red: how much you hold is information, not a problem. */
+        .on-hand-note { display: block; margin-top: 1px; font-size: 8.5px; color: var(--text-light); text-align: right; line-height: 1.2; }
         .supplier-flag { display: flex; align-items: flex-start; gap: 6px; margin-top: 6px; padding: 5px 8px; border-radius: 4px; font-size: 10px; line-height: 1.4; color: #b45309; background: #fffbeb; border: 1px solid #fde68a; }
         .supplier-flag-blocked { color: #b91c1c; background: #fef2f2; border-color: #fecaca; }
         .supplier-flag i { margin-top: 1px; }
@@ -1874,7 +1876,11 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
                       const gross = (Number(l.qty) || 0) * (Number(l.price) || 0);
                       const vatAmt = isImport ? 0 : gross * ((Number(l.vatPct) || 0) / 100);
                       const total = gross + vatAmt;
-                      const isOverStock = l.qty > l.maxQty;
+                      // On a purchase order, stock on hand is context for deciding
+                      // how much to order — never a ceiling. You buy because you are
+                      // low, so ordering above the current balance is the normal case
+                      // and must not be flagged as an error.
+                      const onHand = l.code ? l.maxQty : null;
 
                       return (
                         <tr key={l.id}>
@@ -1893,12 +1899,15 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
                           <td>
                             <input
                               type="number"
-                              className={`text-right ${isOverStock ? 'error' : ''}`}
+                              className="text-right"
                               value={l.qty || ''}
                               placeholder="0"
                               onChange={(e) => handleQtyChange(l.id, Number(e.target.value))}
-                              title={isOverStock ? `Warning: Only ${l.maxQty} available in this warehouse.` : ''}
+                              title={onHand !== null ? `${onHand} on hand in ${godown || 'this warehouse'}` : ''}
                             />
+                            {onHand !== null && (
+                              <span className="on-hand-note">{onHand} on hand</span>
+                            )}
                           </td>
                           {isImport ? (
                             <>
