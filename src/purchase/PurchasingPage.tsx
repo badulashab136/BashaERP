@@ -1109,11 +1109,15 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
           font-size: 11px;
           background: var(--bg);
           color: var(--text);
-          width: 100%;
-          height: 100%;
           overflow: hidden;
           display: flex;
+          /* Fill the content area edge-to-edge, cancelling .erp-content-area's
+             own 18px/20px padding, exactly as Company Profile's .cp-embedded
+             does -- so both modules start at the same place and share a scale. */
           padding: 0;
+          margin: -18px -20px;
+          width: calc(100% + 40px);
+          height: calc(100% + 36px);
         }
         .po-page *, .po-page *::before, .po-page *::after { box-sizing: border-box; }
         .po-page h1, .po-page h2, .po-page h3, .po-page p { margin: 0; }
@@ -1160,9 +1164,9 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
         .locked-field {
           display: flex; align-items: center; justify-content: space-between; gap: 6px;
           padding: 3px 0; border-bottom: 1.5px solid var(--border);
-          font-size: 12px; color: var(--text); min-height: 20px;
+          font-size: 10.5px; color: var(--text); min-height: 20px;
         }
-        .locked-field-sm { border-bottom: none; padding: 2px 4px; font-size: 11.5px; }
+        .locked-field-sm { border-bottom: none; padding: 2px 4px; font-size: 10.5px; }
         .locked-edit-btn {
           border: none; background: transparent; color: var(--text-light);
           cursor: pointer; padding: 2px 4px; font-size: 10px; border-radius: 4px;
@@ -1179,22 +1183,22 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
         .card-header {
           background: var(--primary-light); border-bottom: 1px solid var(--primary-border);
           padding: 5px 10px; display: flex; align-items: center; gap: 6px;
-          color: var(--primary); font-weight: 600; font-size: 11.5px;
+          color: var(--primary); font-weight: 600; font-size: 10.5px;
           border-radius: var(--radius) var(--radius) 0 0;
         }
-        .card-header i { font-size: 11px; }
+        .card-header i { font-size: 10px; }
         .card-body { padding: 8px; display: flex; flex-direction: column; gap: 6px; }
 
         .form-row { display: flex; flex-direction: column; gap: 2px; }
-        .form-row label { font-size: 10px; color: var(--text-muted); font-weight: 500; letter-spacing: .2px; }
+        .form-row label { font-size: 9.5px; color: var(--text-muted); font-weight: 500; letter-spacing: .2px; }
         .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
         .input-inline-row { display: flex; align-items: flex-end; gap: 8px; }
-        .input-inline-row label { width: 85px; flex-shrink: 0; font-size: 10.5px; color: var(--text-muted); font-weight: 500; margin-bottom: 4px; }
+        .input-inline-row label { width: 85px; flex-shrink: 0; font-size: 9.5px; color: var(--text-muted); font-weight: 500; margin-bottom: 4px; }
         .input-inline-row .input-wrap { flex: 1; position: relative; }
 
         .po-page input, .po-page textarea {
           width: 100%; padding: 3px 0; border: none; border-bottom: 1.5px solid var(--border);
-          border-radius: 0; font-family: inherit; font-size: 12px; color: var(--text);
+          border-radius: 0; font-family: inherit; font-size: 10.5px; color: var(--text);
           background: transparent; outline: none; transition: border-color .2s;
         }
         .po-page input:focus, .po-page textarea:focus { border-bottom: 2px solid var(--primary); }
@@ -1208,7 +1212,7 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
         .dropdown { position: relative; width: 100%; }
         .dropdown-trigger {
           width: 100%; padding: 3px 20px 3px 0; border: none; border-bottom: 1.5px solid var(--border);
-          background: transparent; text-align: left; font-size: 12px;
+          background: transparent; text-align: left; font-size: 10.5px;
           color: var(--text);
           display: flex; justify-content: space-between; align-items: center;
         }
@@ -1216,7 +1220,7 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
         .dropdown-trigger i { font-size: 10px; color: var(--text-muted); margin-left: 4px; flex-shrink: 0; }
         .dropdown-search-input {
           flex: 1; min-width: 0; border: none !important; background: transparent !important;
-          padding: 0 !important; font-size: 12px; color: var(--text); outline: none;
+          padding: 0 !important; font-size: 10.5px; color: var(--text); outline: none;
           white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
           /* The generic "td input { text-align: center }" rule (for the plain
              Qty/VAT number cells) otherwise wins here too since it's the only
@@ -1242,7 +1246,7 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
         .saved-po-row:last-child { border-bottom: none; }
         .saved-po-row:hover { background: var(--primary-light); }
         .saved-po-row-main { display: flex; justify-content: space-between; align-items: center; }
-        .saved-po-number { font-weight: 600; font-size: 11.5px; color: var(--primary); }
+        .saved-po-number { font-weight: 600; font-size: 10.5px; color: var(--primary); }
         .saved-po-status { font-size: 9.5px; font-weight: 600; padding: 1px 6px; border-radius: 10px; text-transform: uppercase; }
         .saved-po-status-draft { background: #f3f4f6; color: var(--text-muted); }
         .saved-po-status-approved { background: #dcfce7; color: var(--success); }
@@ -1258,7 +1262,7 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
         .saved-po-row-sub { display: flex; justify-content: space-between; gap: 6px; font-size: 10.5px; color: var(--text-muted); margin-top: 2px; }
         .saved-po-row-sub span:first-child { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .dropdown-item {
-          padding: 6px 8px; cursor: pointer; font-size: 11.5px; color: var(--text);
+          padding: 6px 8px; cursor: pointer; font-size: 10.5px; color: var(--text);
           display: flex; justify-content: space-between; align-items: center; gap: 10px;
           border-bottom: 1px solid #f3f4f6;
         }
@@ -1301,13 +1305,13 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
           text-transform: uppercase; letter-spacing: .4px; padding: 6px 4px;
           border-bottom: 1px solid var(--border); text-align: center; white-space: nowrap;
         }
-        td { padding: 3px 4px; border-bottom: 1px solid var(--border); text-align: center; vertical-align: middle; height: 26px; position: relative; }
+        td { padding: 3px 4px; border-bottom: 1px solid var(--border); text-align: center; vertical-align: middle; height: 26px; position: relative; font-size: 10.5px; }
         tbody tr:hover td { background: #f8fafc; }
         tr:last-child td { border-bottom: none; }
 
         td input {
           border: none; border-bottom: 1px solid transparent; background: transparent;
-          padding: 2px 4px; text-align: center; width: 100%; font-size: 11.5px;
+          padding: 2px 4px; text-align: center; width: 100%; font-size: 10.5px;
           border-radius: 0; height: 22px;
         }
         td input:hover { border-bottom-color: var(--border); }
@@ -1348,7 +1352,7 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
           border-radius: var(--radius); padding: 8px 12px;
           display: flex; flex-direction: column; justify-content: center; gap: 5px;
         }
-        .summary-row { display: flex; justify-content: space-between; font-size: 11.5px; color: #334155; }
+        .summary-row { display: flex; justify-content: space-between; font-size: 10.5px; color: #334155; }
         .summary-row.total { border-top: 1px solid var(--primary-border); padding-top: 5px; margin-top: 2px; font-size: 13px; font-weight: 700; color: var(--primary); }
 
         .footer {
