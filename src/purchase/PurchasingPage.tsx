@@ -9,6 +9,10 @@ interface Supplier {
   code: string;
   nameEn: string;
   balance: number;
+  // From ledgers.currency. Anything other than SAR makes this an import
+  // supplier: the PO is priced in that currency and carries no VAT (import
+  // VAT is paid at customs on the clearance, not on the supplier's invoice).
+  currency: string;
 }
 
 interface StockItem {
@@ -39,6 +43,9 @@ interface LineItem {
   poLineId?: string;
   orderedQty?: number;
   shippedEarlier?: number;
+  // Import lines only: the price in the supplier's currency. `price` above
+  // always holds the SAR value, so every existing total keeps working.
+  priceFx?: number;
 }
 
 interface DropdownOption {
@@ -56,9 +63,9 @@ export interface PurchasingPageProps {
    MOCK DATA (Replace with Supabase fetches)
    ========================================= */
 const SUPPLIERS: Supplier[] = [
-  { id: 'SUP-001', code: 'SUP-001', nameEn: 'Trade Creditors Control', balance: 12450.00 },
-  { id: 'SUP-002', code: 'SUP-002', nameEn: 'Riyadh Packaging Co.', balance: 0 },
-  { id: 'SUP-003', code: 'SUP-003', nameEn: 'Eastern Logistics Hub', balance: 8540.50 },
+  { id: 'SUP-001', code: 'SUP-001', nameEn: 'Trade Creditors Control', balance: 12450.00, currency: 'SAR' },
+  { id: 'SUP-002', code: 'SUP-002', nameEn: 'Riyadh Packaging Co.', balance: 0, currency: 'SAR' },
+  { id: 'SUP-003', code: 'SUP-003', nameEn: 'Eastern Logistics Hub', balance: 8540.50, currency: 'USD' },
 ];
 
 const USERS: DropdownOption[] = [
@@ -137,6 +144,7 @@ const createBlankLine = (): LineItem => ({
   isSupplierPrice: false,
   vatPct: 0,
   maxQty: 0,
+  priceFx: 0,
 });
 
 /* =========================================
@@ -426,7 +434,7 @@ function NewSupplierModal({ initialName, onCancel, onSave }: NewSupplierModalPro
             style={!canSave ? { opacity: .5, cursor: 'not-allowed' } : undefined}
             onClick={() => {
               if (!canSave) return;
-              onSave({ id: code.trim(), code: code.trim(), nameEn: nameEn.trim(), balance: 0 });
+              onSave({ id: code.trim(), code: code.trim(), nameEn: nameEn.trim(), balance: 0, currency: 'SAR' });
             }}
           >
             Add Supplier
@@ -449,6 +457,11 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
   const [poNumber, setPoNumber] = useState('');
   const [reference, setReference] = useState('');
   const [remarks, setRemarks] = useState('');
+  // Import documents only. docCurrency follows the supplier; fxRate is typed
+  // per document and frozen on it, so a later rate move never restates an
+  // order that was already placed.
+  const [docCurrency, setDocCurrency] = useState('SAR');
+  const [fxRate, setFxRate] = useState(3.75);
 
   // --- Persistence state ---
   // docId is null until the PO is saved once; after that, Save/Approve update
@@ -501,6 +514,9 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
   const [supplierUnlocked, setSupplierUnlocked] = useState(false);
   // In a GIT the supplier locks once Order No(s) are picked; the pencil clears them.
   const isGit = docType === 'goods_in_transit';
+  // Import = the supplier is not billed in SAR. No VAT is shown or charged on
+  // the document; VAT is settled at customs instead.
+  const isImport = docCurrency !== 'SAR';
   const selectedPoIds = useMemo(() => Array.from(new Set(lines.map((l) => l.poId).filter(Boolean) as string[])), [lines]);
   const selectedPoNumbers = useMemo(() => Array.from(new Set(lines.map((l) => l.poNumber).filter(Boolean) as string[])), [lines]);
   const supplierLocked = Boolean(supplierId) && (isGit ? lines.length > 0 && !supplierUnlocked : !supplierUnlocked);
@@ -531,7 +547,7 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
     (async () => {
       const [companyRes, ledgerRes, itemRes, godownRes, branchRes, countRes, gitCountRes] = await Promise.all([
         supabase!.from('companies').select('prefix_po').eq('id', companyId).single(),
-        supabase!.from('ledgers').select('id, code, name_en, opening_balance, account_groups(name_en)').eq('company_id', companyId),
+        supabase!.from('ledgers').select('id, code, name_en, opening_balance, currency, account_groups(name_en)').eq('company_id', companyId),
         supabase!.from('stock_items').select('id, code, name_en, unit, price, stock_item_godowns(name, qty)').eq('company_id', companyId),
         supabase!.from('stock_item_godowns').select('name, stock_items!inner(company_id)').eq('stock_items.company_id', companyId),
         supabase!.from('branches').select('branch_code, name_en, linked_godown').eq('company_id', companyId),
@@ -543,12 +559,12 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
       if (!companyRes.error && companyRes.data?.prefix_po) setPoPrefix(`${companyRes.data.prefix_po}-`);
 
       if (!ledgerRes.error && ledgerRes.data) {
-        type LedgerRow = { id: string; code: string; name_en: string; opening_balance: number; account_groups: { name_en: string } | { name_en: string }[] | null };
+        type LedgerRow = { id: string; code: string; name_en: string; opening_balance: number; currency: string | null; account_groups: { name_en: string } | { name_en: string }[] | null };
         const rows = ledgerRes.data as unknown as LedgerRow[];
         const toGroupName = (g: LedgerRow['account_groups']) => (Array.isArray(g) ? g[0]?.name_en : g?.name_en);
         const supplierRows = rows.filter((r) => toGroupName(r.account_groups) === 'Sundry Creditors');
         if (supplierRows.length) {
-          setSuppliers(supplierRows.map((r) => ({ id: r.id, code: r.code, nameEn: r.name_en, balance: Number(r.opening_balance) || 0 })));
+          setSuppliers(supplierRows.map((r) => ({ id: r.id, code: r.code, nameEn: r.name_en, balance: Number(r.opening_balance) || 0, currency: r.currency || 'SAR' })));
         }
       }
 
@@ -600,17 +616,19 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
 
   // --- Derived Values ---
   const totals = useMemo(() => {
-    let sub = 0, taxable = 0, vat = 0, total = 0;
+    let sub = 0, taxable = 0, vat = 0, total = 0, subFx = 0;
     lines.forEach(l => {
       const gross = (Number(l.qty) || 0) * (Number(l.price) || 0);
-      const vatAmt = gross * ((Number(l.vatPct) || 0) / 100);
+      // An import document carries no VAT whatever the item's rate says.
+      const vatAmt = isImport ? 0 : gross * ((Number(l.vatPct) || 0) / 100);
       sub += gross;
       taxable += gross;
       vat += vatAmt;
       total += gross + vatAmt;
+      subFx += (Number(l.qty) || 0) * (Number(l.priceFx) || 0);
     });
-    return { sub, taxable, vat, total };
-  }, [lines]);
+    return { sub, taxable, vat, total, subFx };
+  }, [lines, isImport]);
 
   // --- GIT data ---
   // Loads, for one supplier, every Approved PO with its lines, and how much
@@ -685,6 +703,7 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
           desc: pl.desc,
           unit: pl.unit,
           price: Number(pl.price) || 0,
+          priceFx: Number(pl.priceFx) || 0,
           isSupplierPrice: pl.isSupplierPrice,
           vatPct: Number(pl.vatPct) || 0,
           qty: Math.min(prevQty.get(key) ?? 0, open),
@@ -767,6 +786,17 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
     setLines(lines.map(l => l.id === rowId ? { ...l, price: val } : l));
   };
 
+  // Import: you type the supplier's own currency and the SAR value follows at
+  // the document's rate. The SAR cell stays editable for a landed-cost override.
+  const handlePriceFxChange = (rowId: string, val: number) => {
+    setLines(lines.map(l => l.id === rowId ? { ...l, priceFx: val, price: Number((val * fxRate).toFixed(2)) } : l));
+  };
+
+  const handleFxRateChange = (rate: number) => {
+    setFxRate(rate);
+    setLines(lines.map(l => (l.priceFx ? { ...l, price: Number(((Number(l.priceFx) || 0) * rate).toFixed(2)) } : l)));
+  };
+
   const handleVatChange = (rowId: string, val: number) => {
     setLines(lines.map(l => l.id === rowId ? { ...l, vatPct: val } : l));
   };
@@ -784,6 +814,10 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
   // picked before the supplier was chosen still ends up at that supplier's rate.
   const handleSupplierChange = (newSupplierId: string) => {
     setSupplierId(newSupplierId);
+    // The supplier's own currency decides whether this is an import document.
+    const cur = suppliers.find((s) => s.id === newSupplierId)?.currency || 'SAR';
+    setDocCurrency(cur);
+    setOrderMode(cur === 'SAR' ? 'Local Supplier (SAR + VAT)' : `Import Supplier (${cur} → SAR FX)`);
     if (isGit) {
       // A GIT is built from the supplier's approved POs: pick the supplier and
       // every pending line loads at once, with no quantity until you type one.
@@ -836,6 +870,8 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
       warehouse: godown,
       branch: branch || null,
       payment_terms: payment,
+      currency: docCurrency,
+      fx_rate: isImport ? fxRate : 1,
       reference: reference || null,
       buyer: requestedBy || null,
       notes: remarks || null,
@@ -845,7 +881,7 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
       vat_total: totals.vat,
       grand_total: totals.total,
     };
-  }, [companyId, docType, isGit, selectedPoIds, selectedPoNumbers, poNumber, poDate, supplierId, suppliers, supplierAr, vatNo, phone, address, godown, branch, payment, reference, requestedBy, remarks, lines, totals]);
+  }, [companyId, docType, isGit, docCurrency, isImport, fxRate, selectedPoIds, selectedPoNumbers, poNumber, poDate, supplierId, suppliers, supplierAr, vatNo, phone, address, godown, branch, payment, reference, requestedBy, remarks, lines, totals]);
 
   // Shared by Save Draft and Approve PO — only `status` differs between them.
   const persistPurchaseOrder = useCallback(
@@ -957,6 +993,8 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
     setPoNumber('');
     setReference('');
     setRemarks('');
+    setDocCurrency('SAR');
+    setFxRate(3.75);
     setSupplierId('');
     setSupplierAr(''); setVatNo(''); setPhone(''); setAddress('');
     setSupplierUnlocked(false);
@@ -1030,6 +1068,8 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
     setBranch(data.branch || '');
     if (data.warehouse) setGodown(data.warehouse);
     if (data.payment_terms) setPayment(data.payment_terms);
+    setDocCurrency(data.currency || 'SAR');
+    setFxRate(Number(data.fx_rate) > 0 ? Number(data.fx_rate) : 3.75);
     const storedLines: LineItem[] = Array.isArray(data.lines) ? data.lines : [];
     if (isGit) {
       // Reload the supplier's PO context (excluding this GIT's own quantities),
@@ -1243,6 +1283,8 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
         .saved-po-type { margin-left: 6px; font-size: 9px; font-weight: 600; color: var(--text-muted); border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; }
         .origin-tag { margin-left: 10px; font-size: 11px; color: var(--text-muted); }
         .git-orders-note { display: block; padding: 3px 0; font-size: 10.5px; color: var(--text-muted); border-bottom: 1.5px solid var(--border); min-height: 20px; }
+        .fx-cur { font-size: 9.5px; color: var(--text-muted); white-space: nowrap; }
+        .import-vat-note { font-size: 9.5px; color: var(--text-muted); font-style: italic; }
         .git-search { width: 180px; padding: 2px 6px !important; border: 1px solid var(--border) !important; border-radius: var(--radius); font-size: 10.5px; background: #fff !important; }
         .git-group-row td { background: var(--primary-light); }
         .saved-po-row-sub { display: flex; justify-content: space-between; gap: 6px; font-size: 10.5px; color: var(--text-muted); margin-top: 2px; }
@@ -1495,6 +1537,22 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
                       <SearchableDropdown value={orderMode} options={MODES} placeholder="Select Mode..." onChange={setOrderMode} />
                     </div>
                   </div>
+                  {isImport && (
+                    <div className="input-inline-row">
+                      <label>FX Rate</label>
+                      <div className="input-wrap" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <span className="fx-cur">1 {docCurrency} =</span>
+                        <input
+                          type="number"
+                          step="0.0001"
+                          value={fxRate || ''}
+                          onChange={(e) => handleFxRateChange(Number(e.target.value))}
+                          style={{ fontWeight: 600 }}
+                        />
+                        <span className="fx-cur">SAR</span>
+                      </div>
+                    </div>
+                  )}
                   <div className="input-inline-row">
                     <label>Branch</label>
                     <div className="input-wrap">
@@ -1556,11 +1614,10 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
                       <th>SHIPPED EARLIER</th>
                       <th>GIT QTY</th>
                       <th>PENDING</th>
-                      <th>PRICE</th>
-                      <th>TAXABLE</th>
-                      <th>VAT%</th>
-                      <th>VAT AMT</th>
-                      <th>LINE TOTAL</th>
+                      <th>{isImport ? `PRICE (${docCurrency})` : 'PRICE'}</th>
+                      <th>{isImport ? 'PRICE (SAR)' : 'TAXABLE'}</th>
+                      <th>{isImport ? 'LINE TOTAL (SAR)' : 'VAT%'}</th>
+                      {!isImport && <><th>VAT AMT</th><th>LINE TOTAL</th></>}
                       <th></th>
                     </tr>
                   </thead>
@@ -1581,7 +1638,7 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
                     )}
                     {gitVisibleLines.map((l, i) => {
                       const gross = (Number(l.qty) || 0) * (Number(l.price) || 0);
-                      const vatAmt = gross * ((Number(l.vatPct) || 0) / 100);
+                      const vatAmt = isImport ? 0 : gross * ((Number(l.vatPct) || 0) / 100);
                       const total = gross + vatAmt;
                       const qty = Number(l.qty) || 0;
                       const pending = Math.max(0, (l.orderedQty ?? 0) - (l.shippedEarlier ?? 0) - qty);
@@ -1635,11 +1692,21 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
                               />
                             </td>
                             <td className="text-right">{pending}</td>
-                            <td className="text-right">{fmt(Number(l.price) || 0)}</td>
-                            <td className="text-bold text-right">{fmt(gross)}</td>
-                            <td className="text-right">{l.vatPct || 0}%</td>
-                            <td className="text-bold text-right">{fmt(vatAmt)}</td>
-                            <td className="text-bold text-primary text-right">{fmt(total)}</td>
+                            {isImport ? (
+                              <>
+                                <td className="text-right">{fmt(Number(l.priceFx) || 0)}</td>
+                                <td className="text-right">{fmt(Number(l.price) || 0)}</td>
+                                <td className="text-bold text-primary text-right">{fmt(gross)}</td>
+                              </>
+                            ) : (
+                              <>
+                                <td className="text-right">{fmt(Number(l.price) || 0)}</td>
+                                <td className="text-bold text-right">{fmt(gross)}</td>
+                                <td className="text-right">{l.vatPct || 0}%</td>
+                                <td className="text-bold text-right">{fmt(vatAmt)}</td>
+                                <td className="text-bold text-primary text-right">{fmt(total)}</td>
+                              </>
+                            )}
                             <td><button className="icon-btn" onClick={() => handleDeleteRow(l.id)}><i className="fa-solid fa-minus" /></button></td>
                           </tr>
                         </React.Fragment>
@@ -1652,10 +1719,20 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
               <div className="table-wrap">
                 <table>
                   <colgroup>
-                    <col style={{ width: '4%' }} /><col style={{ width: '40%' }} /><col style={{ width: '7%' }} />
-                    <col style={{ width: '8%' }} /><col style={{ width: '9%' }} /><col style={{ width: '10%' }} />
-                    <col style={{ width: '6%' }} /><col style={{ width: '10%' }} /><col style={{ width: '10%' }} />
-                    <col style={{ width: '4%' }} />
+                    {isImport ? (
+                      <>
+                        <col style={{ width: '4%' }} /><col style={{ width: '36%' }} /><col style={{ width: '7%' }} />
+                        <col style={{ width: '8%' }} /><col style={{ width: '11%' }} /><col style={{ width: '11%' }} />
+                        <col style={{ width: '19%' }} /><col style={{ width: '4%' }} />
+                      </>
+                    ) : (
+                      <>
+                        <col style={{ width: '4%' }} /><col style={{ width: '40%' }} /><col style={{ width: '7%' }} />
+                        <col style={{ width: '8%' }} /><col style={{ width: '9%' }} /><col style={{ width: '10%' }} />
+                        <col style={{ width: '6%' }} /><col style={{ width: '10%' }} /><col style={{ width: '10%' }} />
+                        <col style={{ width: '4%' }} />
+                      </>
+                    )}
                   </colgroup>
                   <thead>
                     <tr>
@@ -1663,18 +1740,28 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
                       <th>ITEM / DESCRIPTION</th>
                       <th>UNIT</th>
                       <th>QTY</th>
-                      <th>PRICE</th>
-                      <th>TAXABLE</th>
-                      <th>VAT%</th>
-                      <th>VAT AMT</th>
-                      <th>LINE TOTAL</th>
+                      {isImport ? (
+                        <>
+                          <th>PRICE ({docCurrency})</th>
+                          <th>PRICE (SAR)</th>
+                          <th>LINE TOTAL (SAR)</th>
+                        </>
+                      ) : (
+                        <>
+                          <th>PRICE</th>
+                          <th>TAXABLE</th>
+                          <th>VAT%</th>
+                          <th>VAT AMT</th>
+                          <th>LINE TOTAL</th>
+                        </>
+                      )}
                       <th></th>
                     </tr>
                   </thead>
                   <tbody>
                     {lines.map((l, i) => {
                       const gross = (Number(l.qty) || 0) * (Number(l.price) || 0);
-                      const vatAmt = gross * ((Number(l.vatPct) || 0) / 100);
+                      const vatAmt = isImport ? 0 : gross * ((Number(l.vatPct) || 0) / 100);
                       const total = gross + vatAmt;
                       const isOverStock = l.qty > l.maxQty;
 
@@ -1702,23 +1789,33 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
                               title={isOverStock ? `Warning: Only ${l.maxQty} available in this warehouse.` : ''}
                             />
                           </td>
-                          <td>
-                            <div style={{ position: 'relative' }}>
-                              <PriceInput className="text-right" value={l.price} onChange={(val) => handlePriceChange(l.id, val)} />
-                              {l.code && (
-                                <span
-                                  className={`price-source-badge ${l.isSupplierPrice ? 'supplier' : 'standard'}`}
-                                  title={l.isSupplierPrice ? 'This supplier\'s negotiated price' : 'No supplier-specific price on file — showing standard/catalog price'}
-                                >
-                                  {l.isSupplierPrice ? 'Supplier' : 'Standard'}
-                                </span>
-                              )}
-                            </div>
-                          </td>
-                          <td className="text-bold text-right">{fmt(gross)}</td>
-                          <td><input type="number" value={l.vatPct || ''} placeholder="0" onChange={(e) => handleVatChange(l.id, Number(e.target.value))} /></td>
-                          <td className="text-bold text-right">{fmt(vatAmt)}</td>
-                          <td className="text-bold text-primary text-right">{fmt(total)}</td>
+                          {isImport ? (
+                            <>
+                              <td><PriceInput className="text-right" value={l.priceFx || 0} onChange={(val) => handlePriceFxChange(l.id, val)} /></td>
+                              <td><PriceInput className="text-right" value={l.price} onChange={(val) => handlePriceChange(l.id, val)} /></td>
+                              <td className="text-bold text-primary text-right">{fmt(gross)}</td>
+                            </>
+                          ) : (
+                            <>
+                              <td>
+                                <div style={{ position: 'relative' }}>
+                                  <PriceInput className="text-right" value={l.price} onChange={(val) => handlePriceChange(l.id, val)} />
+                                  {l.code && (
+                                    <span
+                                      className={`price-source-badge ${l.isSupplierPrice ? 'supplier' : 'standard'}`}
+                                      title={l.isSupplierPrice ? 'This supplier\'s negotiated price' : 'No supplier-specific price on file — showing standard/catalog price'}
+                                    >
+                                      {l.isSupplierPrice ? 'Supplier' : 'Standard'}
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="text-bold text-right">{fmt(gross)}</td>
+                              <td><input type="number" value={l.vatPct || ''} placeholder="0" onChange={(e) => handleVatChange(l.id, Number(e.target.value))} /></td>
+                              <td className="text-bold text-right">{fmt(vatAmt)}</td>
+                              <td className="text-bold text-primary text-right">{fmt(total)}</td>
+                            </>
+                          )}
                           <td><button className="icon-btn" onClick={() => handleDeleteRow(l.id)}><i className="fa-solid fa-minus" /></button></td>
                         </tr>
                       );
@@ -1747,11 +1844,25 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
             </div>
 
             <div className="summary-box">
-              <div className="summary-row"><span>Subtotal:</span><span>SAR {fmt(totals.sub)}</span></div>
-              <div className="summary-row"><span>Freight / Extra Charges:</span><span>0</span></div>
-              <div className="summary-row"><span>Taxable Amount:</span><span>SAR {fmt(totals.taxable)}</span></div>
-              <div className="summary-row"><span>VAT:</span><span>SAR {fmt(totals.vat)}</span></div>
-              <div className="summary-row total"><span>PO Total:</span><span>SAR {fmt(totals.total)}</span></div>
+              {isImport ? (
+                <>
+                  <div className="summary-row"><span>Subtotal ({docCurrency}):</span><span>{docCurrency} {fmt(totals.subFx)}</span></div>
+                  <div className="summary-row"><span>FX Rate:</span><span>{fxRate}</span></div>
+                  <div className="summary-row"><span>Subtotal (SAR):</span><span>SAR {fmt(totals.sub)}</span></div>
+                  <div className="summary-row"><span>Freight / Extra Charges:</span><span>0</span></div>
+                  <div className="summary-row total"><span>{isGit ? 'GIT' : 'PO'} Total ({docCurrency}):</span><span>{docCurrency} {fmt(totals.subFx)}</span></div>
+                  <div className="summary-row"><span>Equivalent:</span><span>SAR {fmt(totals.total)}</span></div>
+                  <div className="summary-row import-vat-note"><span>Import — VAT paid at customs</span><span /></div>
+                </>
+              ) : (
+                <>
+                  <div className="summary-row"><span>Subtotal:</span><span>SAR {fmt(totals.sub)}</span></div>
+                  <div className="summary-row"><span>Freight / Extra Charges:</span><span>0</span></div>
+                  <div className="summary-row"><span>Taxable Amount:</span><span>SAR {fmt(totals.taxable)}</span></div>
+                  <div className="summary-row"><span>VAT:</span><span>SAR {fmt(totals.vat)}</span></div>
+                  <div className="summary-row total"><span>{isGit ? 'GIT' : 'PO'} Total:</span><span>SAR {fmt(totals.total)}</span></div>
+                </>
+              )}
             </div>
           </div>
 

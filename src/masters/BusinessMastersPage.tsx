@@ -49,6 +49,24 @@ interface LedgerFull {
   bankName: string;
   iban: string;
   accountOwner: string;
+  // Supplier-only (shown when the group is Sundry Creditors)
+  country: string;
+  incoterms: string;
+  portOfLoading: string;
+  portOfDischarge: string;
+  shippingMode: string;
+  leadTimeDays: number;
+  clearingAgent: string;
+  swiftBic: string;
+  bankAddress: string;
+  beneficiaryAddress: string;
+  crExpiry: string;
+  vatCertExpiry: string;
+  supplierStatus: string;
+  statusReason: string;
+  defaultPurchaseLedger: string;
+  defaultCostCenter: string;
+  supplierNotes: string;
   addresses: LedgerAddress[];
 }
 
@@ -77,6 +95,23 @@ interface LedgerRow {
   bank_name: string | null;
   iban: string | null;
   account_owner: string | null;
+  country: string | null;
+  incoterms: string | null;
+  port_of_loading: string | null;
+  port_of_discharge: string | null;
+  shipping_mode: string | null;
+  lead_time_days: number | null;
+  clearing_agent: string | null;
+  swift_bic: string | null;
+  bank_address: string | null;
+  beneficiary_address: string | null;
+  cr_expiry: string | null;
+  vat_cert_expiry: string | null;
+  supplier_status: string | null;
+  status_reason: string | null;
+  default_purchase_ledger: string | null;
+  default_cost_center: string | null;
+  supplier_notes: string | null;
 }
 
 interface AddressRow {
@@ -117,6 +152,23 @@ function rowToLedger(r: LedgerRow, addresses: LedgerAddress[]): LedgerFull {
     bankName: r.bank_name || '',
     iban: r.iban || '',
     accountOwner: r.account_owner || '',
+    country: r.country || '',
+    incoterms: r.incoterms || '',
+    portOfLoading: r.port_of_loading || '',
+    portOfDischarge: r.port_of_discharge || '',
+    shippingMode: r.shipping_mode || '',
+    leadTimeDays: Number(r.lead_time_days) || 0,
+    clearingAgent: r.clearing_agent || '',
+    swiftBic: r.swift_bic || '',
+    bankAddress: r.bank_address || '',
+    beneficiaryAddress: r.beneficiary_address || '',
+    crExpiry: r.cr_expiry || '',
+    vatCertExpiry: r.vat_cert_expiry || '',
+    supplierStatus: r.supplier_status || 'Approved',
+    statusReason: r.status_reason || '',
+    defaultPurchaseLedger: r.default_purchase_ledger || '',
+    defaultCostCenter: r.default_cost_center || '',
+    supplierNotes: r.supplier_notes || '',
     addresses: addresses.length
       ? addresses
       : [{ type: 'Head Office', siteName: 'Main Address', street: '', city: '', contact: '', email: '', isDefault: true }],
@@ -166,6 +218,23 @@ function blankForm(code: string, defaultGroupId: string): LedgerFull {
     bankName: '',
     iban: '',
     accountOwner: '',
+    country: '',
+    incoterms: '',
+    portOfLoading: '',
+    portOfDischarge: '',
+    shippingMode: '',
+    leadTimeDays: 0,
+    clearingAgent: '',
+    swiftBic: '',
+    bankAddress: '',
+    beneficiaryAddress: '',
+    crExpiry: '',
+    vatCertExpiry: '',
+    supplierStatus: 'Approved',
+    statusReason: '',
+    defaultPurchaseLedger: '',
+    defaultCostCenter: '',
+    supplierNotes: '',
     addresses: [
       { type: 'Head Office', siteName: '', street: '', city: '', contact: '', email: '', isDefault: true },
       { type: 'Delivery', siteName: '', street: '', city: '', contact: '', email: '', isDefault: false },
@@ -373,6 +442,9 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
     const code = form.code.trim();
     const nameEn = form.nameEn.trim();
     if (!code || !nameEn) return;
+    // Resolved here rather than from render scope, so saving never depends on
+    // where the derived flag happens to sit in the component body.
+    const isSupplier = groups.find((g) => g.id === form.groupId)?.nameEn === 'Sundry Creditors';
 
     const payload = {
       company_id: companyId,
@@ -399,6 +471,26 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
       bank_name: form.bankName.trim(),
       iban: form.iban.trim(),
       account_owner: form.accountOwner.trim(),
+      // Supplier-only fields. Saved as null for anything that is not a
+      // Sundry Creditor, so a ledger that changes group doesn't keep stale
+      // trade data.
+      country: isSupplier ? form.country.trim() || null : null,
+      incoterms: isSupplier ? form.incoterms || null : null,
+      port_of_loading: isSupplier ? form.portOfLoading.trim() || null : null,
+      port_of_discharge: isSupplier ? form.portOfDischarge.trim() || null : null,
+      shipping_mode: isSupplier ? form.shippingMode || null : null,
+      lead_time_days: isSupplier ? form.leadTimeDays || null : null,
+      clearing_agent: isSupplier ? form.clearingAgent.trim() || null : null,
+      swift_bic: isSupplier ? form.swiftBic.trim().toUpperCase() || null : null,
+      bank_address: isSupplier ? form.bankAddress.trim() || null : null,
+      beneficiary_address: isSupplier ? form.beneficiaryAddress.trim() || null : null,
+      cr_expiry: isSupplier ? form.crExpiry || null : null,
+      vat_cert_expiry: isSupplier ? form.vatCertExpiry || null : null,
+      supplier_status: isSupplier ? form.supplierStatus || null : null,
+      status_reason: isSupplier ? form.statusReason.trim() || null : null,
+      default_purchase_ledger: isSupplier ? form.defaultPurchaseLedger.trim() || null : null,
+      default_cost_center: isSupplier ? form.defaultCostCenter.trim() || null : null,
+      supplier_notes: isSupplier ? form.supplierNotes.trim() || null : null,
     };
 
     let ledgerId = selectedId;
@@ -479,6 +571,7 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
 
   const selectedGroup = groupById.get(form.groupId);
   const isParty = selectedGroup?.nameEn === 'Sundry Debtors' || selectedGroup?.nameEn === 'Sundry Creditors';
+  const isSupplier = selectedGroup?.nameEn === 'Sundry Creditors';
 
   if (loading) return <p className="empty">Loading…</p>;
 
@@ -758,6 +851,109 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
                   <option value="USD">USD · US Dollar</option>
                   <option value="EUR">EUR · Euro</option>
                 </select>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isSupplier && (
+        <div className="bm-sec-box">
+          <div className="bm-sec-head">
+            <span>Supplier · Trade, Shipping, Compliance &amp; Status</span>
+            <span className="bm-ar">بيانات المورد التجارية والشحن</span>
+          </div>
+          <div className="bm-sec-body">
+            <div className="bm-f-grid-4" style={{ marginBottom: 8 }}>
+              <div className="bm-f-grp">
+                <label className="bm-f-lbl"><span>Country</span><span className="bm-ar">الدولة</span></label>
+                <input type="text" className="bm-u-in" placeholder="e.g. Belgium" value={form.country} onChange={(e) => setForm((f) => ({ ...f, country: e.target.value }))} />
+              </div>
+              <div className="bm-f-grp">
+                <label className="bm-f-lbl"><span>Incoterms</span><span className="bm-ar">شروط التسليم</span></label>
+                <select className="bm-u-sel" value={form.incoterms} onChange={(e) => setForm((f) => ({ ...f, incoterms: e.target.value }))}>
+                  <option value="">— Not set —</option>
+                  <option value="EXW">EXW · Ex Works</option>
+                  <option value="FOB">FOB · Free On Board</option>
+                  <option value="CFR">CFR · Cost &amp; Freight</option>
+                  <option value="CIF">CIF · Cost, Insurance &amp; Freight</option>
+                  <option value="DAP">DAP · Delivered At Place</option>
+                  <option value="DDP">DDP · Delivered Duty Paid</option>
+                </select>
+              </div>
+              <div className="bm-f-grp">
+                <label className="bm-f-lbl"><span>Shipping Mode</span><span className="bm-ar">طريقة الشحن</span></label>
+                <select className="bm-u-sel" value={form.shippingMode} onChange={(e) => setForm((f) => ({ ...f, shippingMode: e.target.value }))}>
+                  <option value="">— Not set —</option>
+                  <option value="Sea">Sea</option>
+                  <option value="Air">Air</option>
+                  <option value="Land">Land</option>
+                  <option value="Courier">Courier</option>
+                </select>
+              </div>
+              <div className="bm-f-grp">
+                <label className="bm-f-lbl"><span>Lead Time (Days)</span><span className="bm-ar">مدة التوريد</span></label>
+                <input type="number" className="bm-u-in bm-num" value={form.leadTimeDays || ''} placeholder="0" onChange={(e) => setForm((f) => ({ ...f, leadTimeDays: parseInt(e.target.value, 10) || 0 }))} />
+              </div>
+
+              <div className="bm-f-grp">
+                <label className="bm-f-lbl"><span>Port of Loading</span><span className="bm-ar">ميناء الشحن</span></label>
+                <input type="text" className="bm-u-in" placeholder="e.g. Antwerp" value={form.portOfLoading} onChange={(e) => setForm((f) => ({ ...f, portOfLoading: e.target.value }))} />
+              </div>
+              <div className="bm-f-grp">
+                <label className="bm-f-lbl"><span>Port of Discharge</span><span className="bm-ar">ميناء الوصول</span></label>
+                <input type="text" className="bm-u-in" placeholder="e.g. Jeddah Islamic Port" value={form.portOfDischarge} onChange={(e) => setForm((f) => ({ ...f, portOfDischarge: e.target.value }))} />
+              </div>
+              <div className="bm-f-grp">
+                <label className="bm-f-lbl"><span>Clearing Agent</span><span className="bm-ar">المخلص الجمركي</span></label>
+                <input type="text" className="bm-u-in" value={form.clearingAgent} onChange={(e) => setForm((f) => ({ ...f, clearingAgent: e.target.value }))} />
+              </div>
+              <div className="bm-f-grp">
+                <label className="bm-f-lbl"><span>SWIFT / BIC</span><span className="bm-ar">سويفت</span></label>
+                <input type="text" className="bm-u-in" maxLength={11} placeholder="e.g. BNPAFRPP" style={{ textTransform: 'uppercase' }} value={form.swiftBic} onChange={(e) => setForm((f) => ({ ...f, swiftBic: e.target.value }))} />
+              </div>
+
+              <div className="bm-f-grp" style={{ gridColumn: 'span 2' }}>
+                <label className="bm-f-lbl"><span>Bank Address</span><span className="bm-ar">عنوان البنك</span></label>
+                <input type="text" className="bm-u-in" value={form.bankAddress} onChange={(e) => setForm((f) => ({ ...f, bankAddress: e.target.value }))} />
+              </div>
+              <div className="bm-f-grp" style={{ gridColumn: 'span 2' }}>
+                <label className="bm-f-lbl"><span>Beneficiary Address</span><span className="bm-ar">عنوان المستفيد</span></label>
+                <input type="text" className="bm-u-in" value={form.beneficiaryAddress} onChange={(e) => setForm((f) => ({ ...f, beneficiaryAddress: e.target.value }))} />
+              </div>
+
+              <div className="bm-f-grp">
+                <label className="bm-f-lbl"><span>CR Expiry</span><span className="bm-ar">انتهاء السجل</span></label>
+                <input type="date" className="bm-u-in" value={form.crExpiry} onChange={(e) => setForm((f) => ({ ...f, crExpiry: e.target.value }))} />
+              </div>
+              <div className="bm-f-grp">
+                <label className="bm-f-lbl"><span>VAT Cert. Expiry</span><span className="bm-ar">انتهاء الشهادة</span></label>
+                <input type="date" className="bm-u-in" value={form.vatCertExpiry} onChange={(e) => setForm((f) => ({ ...f, vatCertExpiry: e.target.value }))} />
+              </div>
+              <div className="bm-f-grp">
+                <label className="bm-f-lbl"><span>Supplier Status</span><span className="bm-ar">حالة المورد</span></label>
+                <select className="bm-u-sel" style={{ fontWeight: 700 }} value={form.supplierStatus} onChange={(e) => setForm((f) => ({ ...f, supplierStatus: e.target.value }))}>
+                  <option value="Approved">Approved</option>
+                  <option value="On Hold">On Hold</option>
+                  <option value="Blocked">Blocked</option>
+                </select>
+              </div>
+              <div className="bm-f-grp">
+                <label className="bm-f-lbl"><span>Status Reason</span><span className="bm-ar">السبب</span></label>
+                <input type="text" className="bm-u-in" placeholder="Required if not Approved" value={form.statusReason} onChange={(e) => setForm((f) => ({ ...f, statusReason: e.target.value }))} />
+              </div>
+
+              <div className="bm-f-grp">
+                <label className="bm-f-lbl"><span>Default Purchase Ledger</span><span className="bm-ar">حساب المشتريات</span></label>
+                <input type="text" className="bm-u-in" value={form.defaultPurchaseLedger} onChange={(e) => setForm((f) => ({ ...f, defaultPurchaseLedger: e.target.value }))} />
+              </div>
+              <div className="bm-f-grp">
+                <label className="bm-f-lbl"><span>Default Cost Centre</span><span className="bm-ar">مركز التكلفة</span></label>
+                <input type="text" className="bm-u-in" value={form.defaultCostCenter} onChange={(e) => setForm((f) => ({ ...f, defaultCostCenter: e.target.value }))} />
+              </div>
+              <div className="bm-f-grp" style={{ gridColumn: 'span 2' }}>
+                <label className="bm-f-lbl"><span>Internal Notes</span><span className="bm-ar">ملاحظات داخلية</span></label>
+                <input type="text" className="bm-u-in" value={form.supplierNotes} onChange={(e) => setForm((f) => ({ ...f, supplierNotes: e.target.value }))} />
               </div>
             </div>
           </div>
