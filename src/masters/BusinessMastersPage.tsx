@@ -51,6 +51,15 @@ interface LedgerFull {
   accountOwner: string;
   // Supplier-only (shown when the group is Sundry Creditors)
   supplierType: string;
+  buildingNo: string;
+  streetName: string;
+  district: string;
+  city: string;
+  postalCode: string;
+  additionalNo: string;
+  vatVerifiedOn: string;
+  saberSupplierId: string;
+  certificationBody: string;
   country: string;
   incoterms: string;
   portOfLoading: string;
@@ -114,6 +123,15 @@ interface LedgerRow {
   default_cost_center: string | null;
   supplier_notes: string | null;
   supplier_type: string | null;
+  building_no: string | null;
+  street_name: string | null;
+  district: string | null;
+  city: string | null;
+  postal_code: string | null;
+  additional_no: string | null;
+  vat_verified_on: string | null;
+  saber_supplier_id: string | null;
+  certification_body: string | null;
 }
 
 interface AddressRow {
@@ -155,6 +173,15 @@ function rowToLedger(r: LedgerRow, addresses: LedgerAddress[]): LedgerFull {
     iban: r.iban || '',
     accountOwner: r.account_owner || '',
     supplierType: r.supplier_type || (r.currency && r.currency !== 'SAR' ? 'Import' : 'Local'),
+    buildingNo: r.building_no || '',
+    streetName: r.street_name || '',
+    district: r.district || '',
+    city: r.city || '',
+    postalCode: r.postal_code || '',
+    additionalNo: r.additional_no || '',
+    vatVerifiedOn: r.vat_verified_on || '',
+    saberSupplierId: r.saber_supplier_id || '',
+    certificationBody: r.certification_body || '',
     country: r.country || '',
     incoterms: r.incoterms || '',
     portOfLoading: r.port_of_loading || '',
@@ -222,6 +249,8 @@ function blankForm(code: string, defaultGroupId: string): LedgerFull {
     iban: '',
     accountOwner: '',
     supplierType: 'Local',
+    buildingNo: '', streetName: '', district: '', city: '', postalCode: '', additionalNo: '',
+    vatVerifiedOn: '', saberSupplierId: '', certificationBody: '',
     country: '',
     incoterms: '',
     portOfLoading: '',
@@ -260,6 +289,12 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
   const [audit, setAudit] = useState('Ready · TallyPrime Ledger Master');
   const [modalOpen, setModalOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('general');
+  type Attachment = { id: string; kind: string | null; file_name: string; storage_path: string; expires_on: string | null; uploaded_at: string };
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [attachBusy, setAttachBusy] = useState(false);
+  const [attachError, setAttachError] = useState('');
+  const [attachKind, setAttachKind] = useState('Trade Licence');
+  const [attachExpiry, setAttachExpiry] = useState('');
 
   const [search, setSearch] = useState('');
   const [filterGroup, setFilterGroup] = useState('All');
@@ -412,6 +447,69 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
     setModalOpen(false);
   }
 
+  // --- Supplier attachments (private 'supplier-docs' bucket) ---
+  // Files live at <company_id>/<ledger_id>/<timestamp>-<name>, which is what
+  // the storage policies check, and the row in ledger_attachments carries the
+  // metadata so the list works without hitting storage.
+  async function loadAttachments(ledgerId: string) {
+    if (!supabase || !ledgerId) { setAttachments([]); return; }
+    const { data, error } = await supabase
+      .from('ledger_attachments')
+      .select('id, kind, file_name, storage_path, expires_on, uploaded_at')
+      .eq('ledger_id', ledgerId)
+      .order('uploaded_at', { ascending: false });
+    if (!error) setAttachments((data || []) as Attachment[]);
+  }
+
+  async function uploadAttachment(file: File) {
+    if (!supabase || !companyId || !selectedId) return;
+    setAttachBusy(true);
+    setAttachError('');
+    const safe = file.name.replace(/[^A-Za-z0-9._-]/g, '_');
+    const path = `${companyId}/${selectedId}/${Date.now()}-${safe}`;
+    const up = await supabase.storage.from('supplier-docs').upload(path, file);
+    if (up.error) {
+      setAttachBusy(false);
+      setAttachError(up.error.message);
+      return;
+    }
+    const ins = await supabase.from('ledger_attachments').insert({
+      company_id: companyId,
+      ledger_id: selectedId,
+      kind: attachKind || null,
+      file_name: file.name,
+      storage_path: path,
+      expires_on: attachExpiry || null,
+    });
+    setAttachBusy(false);
+    if (ins.error) {
+      setAttachError(ins.error.message);
+      // Don't leave a file behind that no row points at.
+      await supabase.storage.from('supplier-docs').remove([path]);
+      return;
+    }
+    setAttachExpiry('');
+    loadAttachments(selectedId);
+  }
+
+  async function openAttachment(a: Attachment) {
+    if (!supabase) return;
+    // The bucket is private, so a short-lived signed URL is the only way in.
+    const { data, error } = await supabase.storage.from('supplier-docs').createSignedUrl(a.storage_path, 60);
+    if (error || !data) { setAttachError(error?.message || 'Could not open that file'); return; }
+    window.open(data.signedUrl, '_blank', 'noopener');
+  }
+
+  async function deleteAttachment(a: Attachment) {
+    if (!supabase || !selectedId) return;
+    setAttachBusy(true);
+    await supabase.storage.from('supplier-docs').remove([a.storage_path]);
+    const { error } = await supabase.from('ledger_attachments').delete().eq('id', a.id);
+    setAttachBusy(false);
+    if (error) { setAttachError(error.message); return; }
+    loadAttachments(selectedId);
+  }
+
   function onGroupChange(groupId: string) {
     const g = groups.find((x) => x.id === groupId);
     setForm((f) => {
@@ -481,6 +579,15 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
       // Sundry Creditor, so a ledger that changes group doesn't keep stale
       // trade data.
       supplier_type: isSupplier ? form.supplierType : null,
+      building_no: isSupplier ? form.buildingNo.trim() || null : null,
+      street_name: isSupplier ? form.streetName.trim() || null : null,
+      district: isSupplier ? form.district.trim() || null : null,
+      city: isSupplier ? form.city.trim() || null : null,
+      postal_code: isSupplier ? form.postalCode.trim() || null : null,
+      additional_no: isSupplier ? form.additionalNo.trim() || null : null,
+      vat_verified_on: isSupplier ? form.vatVerifiedOn || null : null,
+      saber_supplier_id: isSupplier ? form.saberSupplierId.trim() || null : null,
+      certification_body: isSupplier ? form.certificationBody.trim() || null : null,
       country: isSupplier ? form.country.trim() || null : null,
       incoterms: isSupplier ? form.incoterms || null : null,
       port_of_loading: isSupplier ? form.portOfLoading.trim() || null : null,
@@ -585,6 +692,29 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
   // country's tax id instead.
   const isImportSupplier = isSupplier && form.supplierType === 'Import';
 
+  // A lapsed CR or VAT certificate is a real problem: you cannot lawfully
+  // transact against it and an input VAT claim can be rejected. Warn from 30
+  // days out so there is time to chase the supplier for a renewal.
+  const expiryState = (iso: string): { tone: 'expired' | 'soon' | 'ok'; text: string } | null => {
+    if (!iso) return null;
+    const when = new Date(`${iso}T00:00:00`);
+    if (Number.isNaN(when.getTime())) return null;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const days = Math.round((when.getTime() - today.getTime()) / 86400000);
+    if (days < 0) return { tone: 'expired', text: `Expired ${Math.abs(days)} day${Math.abs(days) === 1 ? '' : 's'} ago` };
+    if (days === 0) return { tone: 'expired', text: 'Expires today' };
+    if (days <= 30) return { tone: 'soon', text: `Expires in ${days} day${days === 1 ? '' : 's'}` };
+    return { tone: 'ok', text: `Valid for ${days} days` };
+  };
+
+  const crExpiryState = isSupplier ? expiryState(form.crExpiry) : null;
+  const vatExpiryState = isSupplier ? expiryState(form.vatCertExpiry) : null;
+  const hasLapsedDoc =
+    crExpiryState?.tone === 'expired' || vatExpiryState?.tone === 'expired';
+  const hasExpiringDoc =
+    crExpiryState?.tone === 'soon' || vatExpiryState?.tone === 'soon';
+
   // ZATCA rule BR-KSA-40: a KSA VAT registration number is exactly 15 digits
   // and both the first and last digit are 3. A 10-digit number is a CR.
   const vatError = (() => {
@@ -608,8 +738,14 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
     }
     if (isSupplier) t.push({ id: 'trade', label: 'Trade & Shipping' });
     if (isParty) t.push({ id: 'addresses', label: 'Addresses' });
+    if (isSupplier) t.push({ id: 'documents', label: 'Documents' });
     return t;
   }, [isParty, isSupplier]);
+
+  useEffect(() => {
+    if (activeTab === 'documents' && selectedId) loadAttachments(selectedId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, selectedId]);
 
   // Changing the group can remove the tab you are standing on.
   useEffect(() => {
@@ -629,21 +765,21 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
           </div>
         </div>
         <div className="bm-filter-row">
-          <div className="bm-f-grp">
-            <label className="bm-f-lbl"><span>Search Code, Name (EN/AR), VAT, CR, or Site</span><span className="bm-ar">بحث</span></label>
+          <label className="bm-f-grp">
+            <span className="bm-f-lbl"><span>Search Code, Name (EN/AR), VAT, CR, or Site</span><span className="bm-ar">بحث</span></span>
             <input type="text" className="bm-u-in" placeholder="Search..." value={search} onChange={(e) => setSearch(e.target.value)} />
-          </div>
-          <div className="bm-f-grp">
-            <label className="bm-f-lbl"><span>Under Group</span><span className="bm-ar">المجموعة</span></label>
+          </label>
+          <label className="bm-f-grp">
+            <span className="bm-f-lbl"><span>Under Group</span><span className="bm-ar">المجموعة</span></span>
             <select className="bm-u-sel" value={filterGroup} onChange={(e) => setFilterGroup(e.target.value)}>
               <option value="All">All Groups</option>
               {groups.map((g) => (
                 <option key={g.id} value={g.id}>{g.nameEn}</option>
               ))}
             </select>
-          </div>
-          <div className="bm-f-grp">
-            <label className="bm-f-lbl"><span>Nature</span><span className="bm-ar">الطبيعة</span></label>
+          </label>
+          <label className="bm-f-grp">
+            <span className="bm-f-lbl"><span>Nature</span><span className="bm-ar">الطبيعة</span></span>
             <select className="bm-u-sel" value={filterNature} onChange={(e) => setFilterNature(e.target.value as 'All' | Nature)}>
               <option value="All">All</option>
               <option value="Assets">Assets</option>
@@ -651,7 +787,7 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
               <option value="Income">Income</option>
               <option value="Expenses">Expenses</option>
             </select>
-          </div>
+          </label>
         </div>
         <div className="bm-dir-table-wrap">
           <table className="bm-l-table">
@@ -727,6 +863,8 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
           <span className={`bm-idstrip-status bm-st-${form.supplierStatus.replace(/\s+/g, '-').toLowerCase()}`}>{form.supplierStatus}</span>
         )}
         {!form.active && <span className="bm-idstrip-inactive">Inactive</span>}
+        {hasLapsedDoc && <span className="bm-idstrip-expiry bm-exp-expired">Documents expired</span>}
+        {!hasLapsedDoc && hasExpiringDoc && <span className="bm-idstrip-expiry bm-exp-soon">Documents expiring</span>}
       </div>
 
       <div className="bm-tabs" role="tablist">
@@ -753,8 +891,8 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
             </div>
             <div className="bm-sec-body">
               <div className="bm-f-grid-2" style={{ marginBottom: 8 }}>
-                <div className="bm-f-grp">
-                  <label className="bm-f-lbl"><span>Ledger Code *</span><span className="bm-ar">الرمز</span></label>
+                <label className="bm-f-grp">
+                  <span className="bm-f-lbl"><span>Ledger Code *</span><span className="bm-ar">الرمز</span></span>
                   <input
                     type="text"
                     className="bm-u-in"
@@ -762,7 +900,7 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
                     value={form.code}
                     onChange={(e) => setForm((f) => ({ ...f, code: e.target.value }))}
                   />
-                </div>
+                </label>
                 <div className="bm-f-grp">
                   <label className="bm-f-lbl"><span>Under Group *</span><span className="bm-ar">تحت مجموعة</span></label>
                   <ManagedDropdown
@@ -777,19 +915,19 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
                     underlineClass="bm-u-in"
                   />
                 </div>
-                <div className="bm-f-grp">
-                  <label className="bm-f-lbl"><span>Ledger Name (EN) *</span><span className="bm-ar">الاسم إنجليزي</span></label>
+                <label className="bm-f-grp">
+                  <span className="bm-f-lbl"><span>Ledger Name (EN) *</span><span className="bm-ar">الاسم إنجليزي</span></span>
                   <input type="text" className="bm-u-in" placeholder="e.g. Soudal NV" value={form.nameEn} onChange={(e) => setForm((f) => ({ ...f, nameEn: e.target.value }))} />
-                </div>
-                <div className="bm-f-grp">
-                  <label className="bm-f-lbl"><span>Ledger Name (AR)</span><span className="bm-ar">الاسم عربي</span></label>
+                </label>
+                <label className="bm-f-grp">
+                  <span className="bm-f-lbl"><span>Ledger Name (AR)</span><span className="bm-ar">الاسم عربي</span></span>
                   <input type="text" className="bm-u-in bm-ar" placeholder="اسم المورد" value={form.nameAr} onChange={(e) => setForm((f) => ({ ...f, nameAr: e.target.value }))} />
-                </div>
+                </label>
               </div>
 
               <div className="bm-f-grid-2">
-                <div className="bm-f-grp">
-                  <label className="bm-f-lbl"><span>Opening Balance (SAR)</span><span className="bm-ar">الرصيد الافتتاحي</span></label>
+                <label className="bm-f-grp">
+                  <span className="bm-f-lbl"><span>Opening Balance (SAR)</span><span className="bm-ar">الرصيد الافتتاحي</span></span>
                   <input
                     type="number"
                     className="bm-u-in bm-num"
@@ -798,14 +936,14 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
                     value={form.openingBalance}
                     onChange={(e) => setForm((f) => ({ ...f, openingBalance: parseFloat(e.target.value) || 0 }))}
                   />
-                </div>
-                <div className="bm-f-grp">
-                  <label className="bm-f-lbl"><span>Dr / Cr</span><span className="bm-ar">مدين / دائن</span></label>
+                </label>
+                <label className="bm-f-grp">
+                  <span className="bm-f-lbl"><span>Dr / Cr</span><span className="bm-ar">مدين / دائن</span></span>
                   <select className="bm-u-sel" style={{ fontWeight: 700 }} value={form.drcr} onChange={(e) => setForm((f) => ({ ...f, drcr: e.target.value as DrCr }))}>
                     <option value="Dr">Dr (Debit)</option>
                     <option value="Cr">Cr (Credit)</option>
                   </select>
-                </div>
+                </label>
               </div>
             </div>
           </div>
@@ -817,8 +955,8 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
             </div>
             <div className="bm-sec-body">
               {isSupplier && (
-                <div className="bm-f-grp" style={{ marginBottom: 10 }}>
-                  <label className="bm-f-lbl"><span>Supplier Type *</span><span className="bm-ar">نوع المورد</span></label>
+                <label className="bm-f-grp" style={{ marginBottom: 10 }}>
+                  <span className="bm-f-lbl"><span>Supplier Type *</span><span className="bm-ar">نوع المورد</span></span>
                   <select
                     className="bm-u-sel"
                     style={{ fontWeight: 700, color: form.supplierType === 'Import' ? '#b45309' : 'var(--bm-primary)' }}
@@ -833,10 +971,10 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
                       ? 'Identity tab asks for country and foreign TIN; Trade & Shipping applies; import VAT is paid at customs.'
                       : 'Identity tab asks for the 15-digit KSA VAT number, CR and national address.'}
                   </span>
-                </div>
+                </label>
               )}
-              <div className="bm-f-grp" style={{ marginBottom: 10 }}>
-                <label className="bm-f-lbl"><span>Category / Segment</span><span className="bm-ar">التصنيف</span></label>
+              <label className="bm-f-grp" style={{ marginBottom: 10 }}>
+                <span className="bm-f-lbl"><span>Category / Segment</span><span className="bm-ar">التصنيف</span></span>
                 <input
                   type="text"
                   className="bm-u-in"
@@ -844,18 +982,18 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
                   value={form.category}
                   onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}
                 />
-              </div>
+              </label>
 
               {isParty && (
                 <div className="bm-cur-box">
-                  <div className="bm-f-grp">
-                    <label className="bm-f-lbl"><span>Default Currency</span><span className="bm-ar">العملة</span></label>
+                  <label className="bm-f-grp">
+                    <span className="bm-f-lbl"><span>Default Currency</span><span className="bm-ar">العملة</span></span>
                     <select className="bm-u-sel bm-cur-sel" value={form.currency} onChange={(e) => setForm((f) => ({ ...f, currency: e.target.value }))}>
                       <option value="SAR">SAR · Saudi Riyal</option>
                       <option value="USD">USD · US Dollar</option>
                       <option value="EUR">EUR · Euro</option>
                     </select>
-                  </div>
+                  </label>
                   {isSupplier && form.currency !== 'SAR' && (
                     <div className="bm-cur-note">
                       Not SAR, so every PO for this supplier shows dual pricing and an FX rate.
@@ -867,18 +1005,18 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
 
               {isSupplier && (
                 <div className="bm-f-grid-2" style={{ marginTop: 10 }}>
-                  <div className="bm-f-grp">
-                    <label className="bm-f-lbl"><span>Supplier Status</span><span className="bm-ar">حالة المورد</span></label>
+                  <label className="bm-f-grp">
+                    <span className="bm-f-lbl"><span>Supplier Status</span><span className="bm-ar">حالة المورد</span></span>
                     <select className="bm-u-sel" style={{ fontWeight: 700 }} value={form.supplierStatus} onChange={(e) => setForm((f) => ({ ...f, supplierStatus: e.target.value }))}>
                       <option value="Approved">Approved</option>
                       <option value="On Hold">On Hold</option>
                       <option value="Blocked">Blocked</option>
                     </select>
-                  </div>
-                  <div className="bm-f-grp">
-                    <label className="bm-f-lbl"><span>Status Reason</span><span className="bm-ar">السبب</span></label>
+                  </label>
+                  <label className="bm-f-grp">
+                    <span className="bm-f-lbl"><span>Status Reason</span><span className="bm-ar">السبب</span></span>
                     <input type="text" className="bm-u-in" placeholder="Required if not Approved" value={form.statusReason} onChange={(e) => setForm((f) => ({ ...f, statusReason: e.target.value }))} />
-                  </div>
+                  </label>
                 </div>
               )}
 
@@ -915,27 +1053,27 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
 
             {isImportSupplier ? (
               <div className="bm-f-grid-4" style={{ marginBottom: 8 }}>
-                <div className="bm-f-grp">
-                  <label className="bm-f-lbl"><span>Country *</span><span className="bm-ar">الدولة</span></label>
+                <label className="bm-f-grp">
+                  <span className="bm-f-lbl"><span>Country *</span><span className="bm-ar">الدولة</span></span>
                   <input type="text" className="bm-u-in" placeholder="e.g. Belgium" style={{ fontWeight: 600 }} value={form.country} onChange={(e) => setForm((f) => ({ ...f, country: e.target.value }))} />
-                </div>
-                <div className="bm-f-grp">
-                  <label className="bm-f-lbl"><span>Foreign Tax ID / TIN</span><span className="bm-ar">الرقم الضريبي الأجنبي</span></label>
+                </label>
+                <label className="bm-f-grp">
+                  <span className="bm-f-lbl"><span>Foreign Tax ID / TIN</span><span className="bm-ar">الرقم الضريبي الأجنبي</span></span>
                   <input type="text" className="bm-u-in" placeholder="e.g. BE0123456789" style={{ fontWeight: 600 }} value={form.u700} onChange={(e) => setForm((f) => ({ ...f, u700: e.target.value }))} />
-                </div>
-                <div className="bm-f-grp">
-                  <label className="bm-f-lbl"><span>Company Reg. No.</span><span className="bm-ar">رقم التسجيل</span></label>
+                </label>
+                <label className="bm-f-grp">
+                  <span className="bm-f-lbl"><span>Company Reg. No.</span><span className="bm-ar">رقم التسجيل</span></span>
                   <input type="text" className="bm-u-in" placeholder="Their own registry number" value={form.crNo} onChange={(e) => setForm((f) => ({ ...f, crNo: e.target.value }))} />
-                </div>
-                <div className="bm-f-grp">
-                  <label className="bm-f-lbl"><span>Registered Address</span><span className="bm-ar">العنوان المسجل</span></label>
+                </label>
+                <label className="bm-f-grp">
+                  <span className="bm-f-lbl"><span>Registered Address</span><span className="bm-ar">العنوان المسجل</span></span>
                   <input type="text" className="bm-u-in" placeholder="Street, city, country" value={form.beneficiaryAddress} onChange={(e) => setForm((f) => ({ ...f, beneficiaryAddress: e.target.value }))} />
-                </div>
+                </label>
               </div>
             ) : (
               <div className="bm-f-grid-4" style={{ marginBottom: 8 }}>
-                <div className="bm-f-grp">
-                  <label className="bm-f-lbl"><span>KSA VAT No. (15-Digit)</span><span className="bm-ar">الرقم الضريبي</span></label>
+                <label className="bm-f-grp">
+                  <span className="bm-f-lbl"><span>KSA VAT No. (15-Digit)</span><span className="bm-ar">الرقم الضريبي</span></span>
                   <input
                     type="text"
                     className={`bm-u-in${vatError ? ' bm-in-error' : ''}`}
@@ -946,36 +1084,89 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
                     onChange={(e) => setForm((f) => ({ ...f, vatNo: e.target.value }))}
                   />
                   {vatError && <span className="bm-f-err">{vatError}</span>}
-                </div>
-                <div className="bm-f-grp">
-                  <label className="bm-f-lbl"><span>CR Number (10-Digit)</span><span className="bm-ar">السجل التجاري</span></label>
+                </label>
+                <label className="bm-f-grp">
+                  <span className="bm-f-lbl"><span>CR Number (10-Digit)</span><span className="bm-ar">السجل التجاري</span></span>
                   <input type="text" className="bm-u-in" maxLength={10} placeholder="10-digit CR" value={form.crNo} onChange={(e) => setForm((f) => ({ ...f, crNo: e.target.value }))} />
-                </div>
-                <div className="bm-f-grp">
-                  <label className="bm-f-lbl"><span>700-Unified / Tax ID</span><span className="bm-ar">الرقم الموحد</span></label>
+                </label>
+                <label className="bm-f-grp">
+                  <span className="bm-f-lbl"><span>700-Unified / Tax ID</span><span className="bm-ar">الرقم الموحد</span></span>
                   <input type="text" className="bm-u-in" placeholder="700..." value={form.u700} onChange={(e) => setForm((f) => ({ ...f, u700: e.target.value }))} />
-                </div>
-                <div className="bm-f-grp">
-                  <label className="bm-f-lbl"><span>SPL Short Address</span><span className="bm-ar">العنوان المختصر</span></label>
+                </label>
+                <label className="bm-f-grp">
+                  <span className="bm-f-lbl"><span>SPL Short Address</span><span className="bm-ar">العنوان المختصر</span></span>
                   <input type="text" className="bm-u-in" maxLength={8} placeholder="e.g. YNBM2210" value={form.spl} onChange={(e) => setForm((f) => ({ ...f, spl: e.target.value.toUpperCase() }))} />
-                </div>
+                </label>
               </div>
+            )}
+
+            {isSupplier && !isImportSupplier && (
+              <>
+                <div className="bm-sub-head">National Address · العنوان الوطني</div>
+                <div className="bm-f-grid-4" style={{ marginBottom: 8 }}>
+                  <label className="bm-f-grp">
+                    <span className="bm-f-lbl"><span>Building No.</span><span className="bm-ar">رقم المبنى</span></span>
+                    <input type="text" className="bm-u-in" maxLength={4} placeholder="4 digits" value={form.buildingNo} onChange={(e) => setForm((f) => ({ ...f, buildingNo: e.target.value }))} />
+                  </label>
+                  <label className="bm-f-grp">
+                    <span className="bm-f-lbl"><span>Street</span><span className="bm-ar">الشارع</span></span>
+                    <input type="text" className="bm-u-in" value={form.streetName} onChange={(e) => setForm((f) => ({ ...f, streetName: e.target.value }))} />
+                  </label>
+                  <label className="bm-f-grp">
+                    <span className="bm-f-lbl"><span>District</span><span className="bm-ar">الحي</span></span>
+                    <input type="text" className="bm-u-in" value={form.district} onChange={(e) => setForm((f) => ({ ...f, district: e.target.value }))} />
+                  </label>
+                  <label className="bm-f-grp">
+                    <span className="bm-f-lbl"><span>City</span><span className="bm-ar">المدينة</span></span>
+                    <input type="text" className="bm-u-in" value={form.city} onChange={(e) => setForm((f) => ({ ...f, city: e.target.value }))} />
+                  </label>
+                  <label className="bm-f-grp">
+                    <span className="bm-f-lbl"><span>Postal Code</span><span className="bm-ar">الرمز البريدي</span></span>
+                    <input type="text" className="bm-u-in" maxLength={5} placeholder="5 digits" value={form.postalCode} onChange={(e) => setForm((f) => ({ ...f, postalCode: e.target.value }))} />
+                  </label>
+                  <label className="bm-f-grp">
+                    <span className="bm-f-lbl"><span>Additional No.</span><span className="bm-ar">الرقم الإضافي</span></span>
+                    <input type="text" className="bm-u-in" maxLength={4} placeholder="4 digits" value={form.additionalNo} onChange={(e) => setForm((f) => ({ ...f, additionalNo: e.target.value }))} />
+                  </label>
+                  <label className="bm-f-grp bm-span-2">
+                    <span className="bm-f-lbl"><span>VAT Number Verified On</span><span className="bm-ar">تاريخ التحقق</span></span>
+                    <input type="date" className="bm-u-in" value={form.vatVerifiedOn} onChange={(e) => setForm((f) => ({ ...f, vatVerifiedOn: e.target.value }))} />
+                    <span className="bm-f-hint">
+                      {form.vatVerifiedOn
+                        ? 'Checked against the ZATCA taxpayer lookup on this date.'
+                        : 'Not yet checked against the ZATCA taxpayer lookup — an unverified number can cost you the input VAT claim.'}
+                    </span>
+                  </label>
+                </div>
+              </>
             )}
 
             {isSupplier && (
               <div className="bm-f-grid-4">
-                <div className="bm-f-grp">
-                  <label className="bm-f-lbl"><span>CR Expiry</span><span className="bm-ar">انتهاء السجل</span></label>
-                  <input type="date" className="bm-u-in" value={form.crExpiry} onChange={(e) => setForm((f) => ({ ...f, crExpiry: e.target.value }))} />
-                </div>
-                <div className="bm-f-grp">
-                  <label className="bm-f-lbl"><span>VAT Cert. Expiry</span><span className="bm-ar">انتهاء الشهادة</span></label>
-                  <input type="date" className="bm-u-in" value={form.vatCertExpiry} onChange={(e) => setForm((f) => ({ ...f, vatCertExpiry: e.target.value }))} />
-                </div>
-                <div className="bm-f-grp bm-span-2">
-                  <label className="bm-f-lbl"><span>Internal Notes</span><span className="bm-ar">ملاحظات داخلية</span></label>
+                <label className="bm-f-grp">
+                  <span className="bm-f-lbl"><span>CR Expiry</span><span className="bm-ar">انتهاء السجل</span></span>
+                  <input
+                    type="date"
+                    className={`bm-u-in${crExpiryState && crExpiryState.tone !== 'ok' ? ' bm-in-error' : ''}`}
+                    value={form.crExpiry}
+                    onChange={(e) => setForm((f) => ({ ...f, crExpiry: e.target.value }))}
+                  />
+                  {crExpiryState && <span className={`bm-exp-note bm-exp-${crExpiryState.tone}`}>{crExpiryState.text}</span>}
+                </label>
+                <label className="bm-f-grp">
+                  <span className="bm-f-lbl"><span>VAT Cert. Expiry</span><span className="bm-ar">انتهاء الشهادة</span></span>
+                  <input
+                    type="date"
+                    className={`bm-u-in${vatExpiryState && vatExpiryState.tone !== 'ok' ? ' bm-in-error' : ''}`}
+                    value={form.vatCertExpiry}
+                    onChange={(e) => setForm((f) => ({ ...f, vatCertExpiry: e.target.value }))}
+                  />
+                  {vatExpiryState && <span className={`bm-exp-note bm-exp-${vatExpiryState.tone}`}>{vatExpiryState.text}</span>}
+                </label>
+                <label className="bm-f-grp bm-span-2">
+                  <span className="bm-f-lbl"><span>Internal Notes</span><span className="bm-ar">ملاحظات داخلية</span></span>
                   <input type="text" className="bm-u-in" placeholder="Not shown on documents" value={form.supplierNotes} onChange={(e) => setForm((f) => ({ ...f, supplierNotes: e.target.value }))} />
-                </div>
+                </label>
               </div>
             )}
           </div>
@@ -991,8 +1182,8 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
             </div>
             <div className="bm-sec-body">
               <div className="bm-f-grid-3">
-                <div className="bm-f-grp">
-                  <label className="bm-f-lbl"><span>Payment Terms</span><span className="bm-ar">شروط الدفع</span></label>
+                <label className="bm-f-grp">
+                  <span className="bm-f-lbl"><span>Payment Terms</span><span className="bm-ar">شروط الدفع</span></span>
                   <select className="bm-u-sel" value={form.paymentTerms} onChange={(e) => setForm((f) => ({ ...f, paymentTerms: e.target.value }))}>
                     <option value="Cash / Immediate">Cash / Immediate</option>
                     <option value="Net 15 Days">Net 15 Days</option>
@@ -1001,15 +1192,15 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
                     <option value="Net 60 Days">Net 60 Days</option>
                     <option value="LC / TT Import">LC / TT Import</option>
                   </select>
-                </div>
-                <div className="bm-f-grp">
-                  <label className="bm-f-lbl"><span>Credit Limit ({form.currency})</span><span className="bm-ar">الحد الائتماني</span></label>
+                </label>
+                <label className="bm-f-grp">
+                  <span className="bm-f-lbl"><span>Credit Limit ({form.currency})</span><span className="bm-ar">الحد الائتماني</span></span>
                   <input type="number" className="bm-u-in bm-num" step="0.01" value={form.creditLimit} onChange={(e) => setForm((f) => ({ ...f, creditLimit: parseFloat(e.target.value) || 0 }))} />
-                </div>
-                <div className="bm-f-grp">
-                  <label className="bm-f-lbl"><span>Credit Days</span><span className="bm-ar">أيام الائتمان</span></label>
+                </label>
+                <label className="bm-f-grp">
+                  <span className="bm-f-lbl"><span>Credit Days</span><span className="bm-ar">أيام الائتمان</span></span>
                   <input type="number" className="bm-u-in bm-num" value={form.creditDays} onChange={(e) => setForm((f) => ({ ...f, creditDays: parseInt(e.target.value, 10) || 0 }))} />
-                </div>
+                </label>
               </div>
             </div>
           </div>
@@ -1021,19 +1212,19 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
             </div>
             <div className="bm-sec-body">
               <div className="bm-f-grid-4" style={{ marginBottom: 8 }}>
-                <div className="bm-f-grp bm-span-2">
-                  <label className="bm-f-lbl"><span>Bank Name</span><span className="bm-ar">اسم البنك</span></label>
+                <label className="bm-f-grp bm-span-2">
+                  <span className="bm-f-lbl"><span>Bank Name</span><span className="bm-ar">اسم البنك</span></span>
                   <input type="text" className="bm-u-in" placeholder="e.g. KBC Bank NV" value={form.bankName} onChange={(e) => setForm((f) => ({ ...f, bankName: e.target.value }))} />
-                </div>
-                <div className="bm-f-grp">
-                  <label className="bm-f-lbl"><span>Account Owner</span><span className="bm-ar">صاحب الحساب</span></label>
+                </label>
+                <label className="bm-f-grp">
+                  <span className="bm-f-lbl"><span>Account Owner</span><span className="bm-ar">صاحب الحساب</span></span>
                   <input type="text" className="bm-u-in" placeholder="Beneficiary name" value={form.accountOwner} onChange={(e) => setForm((f) => ({ ...f, accountOwner: e.target.value }))} />
-                </div>
+                </label>
                 {isSupplier && (
-                  <div className="bm-f-grp">
-                    <label className="bm-f-lbl"><span>SWIFT / BIC</span><span className="bm-ar">سويفت</span></label>
+                  <label className="bm-f-grp">
+                    <span className="bm-f-lbl"><span>SWIFT / BIC</span><span className="bm-ar">سويفت</span></span>
                     <input type="text" className="bm-u-in" maxLength={11} placeholder="e.g. KREDBEBB" style={{ textTransform: 'uppercase' }} value={form.swiftBic} onChange={(e) => setForm((f) => ({ ...f, swiftBic: e.target.value }))} />
-                  </div>
+                  </label>
                 )}
                 <div className={`bm-f-grp${isSupplier ? '' : ' bm-span-2'}`}>
                   <label className="bm-f-lbl"><span>IBAN</span><span className="bm-ar">الآيبان</span></label>
@@ -1043,14 +1234,14 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
 
               {isSupplier && (
                 <div className="bm-f-grid-2">
-                  <div className="bm-f-grp">
-                    <label className="bm-f-lbl"><span>Bank Address</span><span className="bm-ar">عنوان البنك</span></label>
+                  <label className="bm-f-grp">
+                    <span className="bm-f-lbl"><span>Bank Address</span><span className="bm-ar">عنوان البنك</span></span>
                     <input type="text" className="bm-u-in" placeholder="Street, city, country" value={form.bankAddress} onChange={(e) => setForm((f) => ({ ...f, bankAddress: e.target.value }))} />
-                  </div>
-                  <div className="bm-f-grp">
-                    <label className="bm-f-lbl"><span>Beneficiary Address</span><span className="bm-ar">عنوان المستفيد</span></label>
+                  </label>
+                  <label className="bm-f-grp">
+                    <span className="bm-f-lbl"><span>Beneficiary Address</span><span className="bm-ar">عنوان المستفيد</span></span>
                     <input type="text" className="bm-u-in" placeholder="Street, city, country" value={form.beneficiaryAddress} onChange={(e) => setForm((f) => ({ ...f, beneficiaryAddress: e.target.value }))} />
-                  </div>
+                  </label>
                 </div>
               )}
             </div>
@@ -1067,8 +1258,8 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
             </div>
             <div className="bm-sec-body">
               <div className="bm-f-grid-4">
-                <div className="bm-f-grp">
-                  <label className="bm-f-lbl"><span>Incoterms</span><span className="bm-ar">شروط التسليم</span></label>
+                <label className="bm-f-grp">
+                  <span className="bm-f-lbl"><span>Incoterms</span><span className="bm-ar">شروط التسليم</span></span>
                   <select className="bm-u-sel" value={form.incoterms} onChange={(e) => setForm((f) => ({ ...f, incoterms: e.target.value }))}>
                     <option value="">— Not set —</option>
                     <option value="EXW">EXW · Ex Works</option>
@@ -1078,9 +1269,9 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
                     <option value="DAP">DAP · Delivered At Place</option>
                     <option value="DDP">DDP · Delivered Duty Paid</option>
                   </select>
-                </div>
-                <div className="bm-f-grp">
-                  <label className="bm-f-lbl"><span>Shipping Mode</span><span className="bm-ar">طريقة الشحن</span></label>
+                </label>
+                <label className="bm-f-grp">
+                  <span className="bm-f-lbl"><span>Shipping Mode</span><span className="bm-ar">طريقة الشحن</span></span>
                   <select className="bm-u-sel" value={form.shippingMode} onChange={(e) => setForm((f) => ({ ...f, shippingMode: e.target.value }))}>
                     <option value="">— Not set —</option>
                     <option value="Sea">Sea</option>
@@ -1088,11 +1279,11 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
                     <option value="Land">Land</option>
                     <option value="Courier">Courier</option>
                   </select>
-                </div>
-                <div className="bm-f-grp">
-                  <label className="bm-f-lbl"><span>Lead Time (Days)</span><span className="bm-ar">مدة التوريد</span></label>
+                </label>
+                <label className="bm-f-grp">
+                  <span className="bm-f-lbl"><span>Lead Time (Days)</span><span className="bm-ar">مدة التوريد</span></span>
                   <input type="number" className="bm-u-in bm-num" value={form.leadTimeDays || ''} placeholder="0" onChange={(e) => setForm((f) => ({ ...f, leadTimeDays: parseInt(e.target.value, 10) || 0 }))} />
-                </div>
+                </label>
               </div>
             </div>
           </div>
@@ -1104,32 +1295,128 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
             </div>
             <div className="bm-sec-body">
               <div className="bm-f-grid-3" style={{ marginBottom: 8 }}>
-                <div className="bm-f-grp">
-                  <label className="bm-f-lbl"><span>Port of Loading</span><span className="bm-ar">ميناء الشحن</span></label>
+                <label className="bm-f-grp">
+                  <span className="bm-f-lbl"><span>Port of Loading</span><span className="bm-ar">ميناء الشحن</span></span>
                   <input type="text" className="bm-u-in" placeholder="e.g. Antwerp" value={form.portOfLoading} onChange={(e) => setForm((f) => ({ ...f, portOfLoading: e.target.value }))} />
-                </div>
-                <div className="bm-f-grp">
-                  <label className="bm-f-lbl"><span>Port of Discharge</span><span className="bm-ar">ميناء الوصول</span></label>
+                </label>
+                <label className="bm-f-grp">
+                  <span className="bm-f-lbl"><span>Port of Discharge</span><span className="bm-ar">ميناء الوصول</span></span>
                   <input type="text" className="bm-u-in" placeholder="e.g. Jeddah Islamic Port" value={form.portOfDischarge} onChange={(e) => setForm((f) => ({ ...f, portOfDischarge: e.target.value }))} />
-                </div>
-                <div className="bm-f-grp">
-                  <label className="bm-f-lbl"><span>Clearing Agent</span><span className="bm-ar">المخلص الجمركي</span></label>
+                </label>
+                <label className="bm-f-grp">
+                  <span className="bm-f-lbl"><span>Clearing Agent</span><span className="bm-ar">المخلص الجمركي</span></span>
                   <input type="text" className="bm-u-in" placeholder="Customs broker" value={form.clearingAgent} onChange={(e) => setForm((f) => ({ ...f, clearingAgent: e.target.value }))} />
-                </div>
+                </label>
               </div>
+              <div className="bm-sub-head">SABER / SALEEM Conformity · شهادات المطابقة</div>
+              <div className="bm-f-grid-2" style={{ marginBottom: 8 }}>
+                <label className="bm-f-grp">
+                  <span className="bm-f-lbl"><span>SABER Supplier ID</span><span className="bm-ar">معرف سابر</span></span>
+                  <input type="text" className="bm-u-in" placeholder="Their SABER profile, if any" value={form.saberSupplierId} onChange={(e) => setForm((f) => ({ ...f, saberSupplierId: e.target.value }))} />
+                </label>
+                <label className="bm-f-grp">
+                  <span className="bm-f-lbl"><span>Certification Body</span><span className="bm-ar">جهة المطابقة</span></span>
+                  <input type="text" className="bm-u-in" placeholder="e.g. TUV, SGS, Intertek" value={form.certificationBody} onChange={(e) => setForm((f) => ({ ...f, certificationBody: e.target.value }))} />
+                  <span className="bm-f-hint">Product certificates (HS code, PCoC) live on the item; the shipment certificate goes on the GIT.</span>
+                </label>
+              </div>
+
               <div className="bm-f-grid-2">
-                <div className="bm-f-grp">
-                  <label className="bm-f-lbl"><span>Default Purchase Ledger</span><span className="bm-ar">حساب المشتريات</span></label>
+                <label className="bm-f-grp">
+                  <span className="bm-f-lbl"><span>Default Purchase Ledger</span><span className="bm-ar">حساب المشتريات</span></span>
                   <input type="text" className="bm-u-in" placeholder="Select ledger" value={form.defaultPurchaseLedger} onChange={(e) => setForm((f) => ({ ...f, defaultPurchaseLedger: e.target.value }))} />
-                </div>
-                <div className="bm-f-grp">
-                  <label className="bm-f-lbl"><span>Default Cost Centre</span><span className="bm-ar">مركز التكلفة</span></label>
+                </label>
+                <label className="bm-f-grp">
+                  <span className="bm-f-lbl"><span>Default Cost Centre</span><span className="bm-ar">مركز التكلفة</span></span>
                   <input type="text" className="bm-u-in" placeholder="Select cost centre" value={form.defaultCostCenter} onChange={(e) => setForm((f) => ({ ...f, defaultCostCenter: e.target.value }))} />
-                </div>
+                </label>
               </div>
             </div>
           </div>
         </>
+      )}
+
+      {activeTab === 'documents' && (
+        <div className="bm-sec-box">
+          <div className="bm-sec-head">
+            <span>Supplier Documents</span>
+            <span className="bm-ar">مستندات المورد</span>
+          </div>
+          <div className="bm-sec-body">
+            {!selectedId ? (
+              <div className="bm-empty-note">Save the ledger first — documents attach to a saved supplier.</div>
+            ) : (
+              <>
+                <div className="bm-f-grid-4" style={{ marginBottom: 10, alignItems: 'end' }}>
+                  <label className="bm-f-grp">
+                    <span className="bm-f-lbl"><span>Document Type</span><span className="bm-ar">نوع المستند</span></span>
+                    <select className="bm-u-sel" value={attachKind} onChange={(e) => setAttachKind(e.target.value)}>
+                      <option>Trade Licence</option>
+                      <option>CR Certificate</option>
+                      <option>VAT Certificate</option>
+                      <option>Bank Letter</option>
+                      <option>Quality Certificate</option>
+                      <option>SABER PCoC</option>
+                      <option>Other</option>
+                    </select>
+                  </label>
+                  <label className="bm-f-grp">
+                    <span className="bm-f-lbl"><span>Expires On</span><span className="bm-ar">تاريخ الانتهاء</span></span>
+                    <input type="date" className="bm-u-in" value={attachExpiry} onChange={(e) => setAttachExpiry(e.target.value)} />
+                  </label>
+                  <div className="bm-f-grp bm-span-2">
+                    <span className="bm-f-lbl"><span>Upload</span><span className="bm-ar">رفع ملف</span></span>
+                    <input
+                      type="file"
+                      className="bm-file-in"
+                      disabled={attachBusy}
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) uploadAttachment(f);
+                        e.target.value = '';
+                      }}
+                    />
+                    <span className="bm-f-hint">Stored privately; links are signed and expire after a minute.</span>
+                  </div>
+                </div>
+
+                {attachError && <div className="bm-attach-error">{attachError}</div>}
+
+                {attachments.length === 0 ? (
+                  <div className="bm-empty-note">No documents uploaded for this supplier yet.</div>
+                ) : (
+                  <table className="bm-attach-table">
+                    <thead>
+                      <tr><th>Type</th><th>File</th><th>Expires</th><th>Uploaded</th><th /></tr>
+                    </thead>
+                    <tbody>
+                      {attachments.map((a) => {
+                        const exp = expiryState(a.expires_on || '');
+                        return (
+                          <tr key={a.id}>
+                            <td>{a.kind || '—'}</td>
+                            <td>
+                              <button type="button" className="bm-link-btn" onClick={() => openAttachment(a)}>{a.file_name}</button>
+                            </td>
+                            <td>
+                              {a.expires_on
+                                ? <span className={`bm-exp-${exp ? exp.tone : 'ok'}`}>{a.expires_on.split('-').reverse().join('-')}</span>
+                                : '—'}
+                            </td>
+                            <td>{a.uploaded_at.slice(0, 10).split('-').reverse().join('-')}</td>
+                            <td style={{ textAlign: 'right' }}>
+                              <button type="button" className="bm-del-btn" disabled={attachBusy} onClick={() => deleteAttachment(a)}>Remove</button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </>
+            )}
+          </div>
+        </div>
       )}
 
       {activeTab === 'addresses' && (
@@ -1212,31 +1499,31 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
             </div>
             <div className="bm-modal-body">
               <div className="bm-grid-2">
-                <div className="bm-f-grp">
-                  <label className="bm-f-lbl">Code</label>
+                <label className="bm-f-grp">
+                  <span className="bm-f-lbl">Code</span>
                   <input className="bm-u-in" value={groupQuickForm.code} onChange={(e) => setGroupQuickForm((f) => ({ ...f, code: e.target.value }))} />
-                </div>
-                <div className="bm-f-grp">
-                  <label className="bm-f-lbl">Nature</label>
+                </label>
+                <label className="bm-f-grp">
+                  <span className="bm-f-lbl">Nature</span>
                   <select className="bm-u-sel" value={groupQuickForm.nature} onChange={(e) => setGroupQuickForm((f) => ({ ...f, nature: e.target.value as Nature }))}>
                     <option value="Assets">Assets</option>
                     <option value="Liabilities">Liabilities</option>
                     <option value="Income">Income</option>
                     <option value="Expenses">Expenses</option>
                   </select>
-                </div>
-                <div className="bm-f-grp">
-                  <label className="bm-f-lbl">Name (EN)</label>
+                </label>
+                <label className="bm-f-grp">
+                  <span className="bm-f-lbl">Name (EN)</span>
                   <input className="bm-u-in" value={groupQuickForm.nameEn} onChange={(e) => setGroupQuickForm((f) => ({ ...f, nameEn: e.target.value }))} />
-                </div>
-                <div className="bm-f-grp">
-                  <label className="bm-f-lbl">Name (AR)</label>
+                </label>
+                <label className="bm-f-grp">
+                  <span className="bm-f-lbl">Name (AR)</span>
                   <input className="bm-u-in bm-ar" value={groupQuickForm.nameAr} onChange={(e) => setGroupQuickForm((f) => ({ ...f, nameAr: e.target.value }))} />
-                </div>
-                <div className="bm-f-grp bm-span-2">
-                  <label className="bm-f-lbl">Parent Group</label>
+                </label>
+                <label className="bm-f-grp bm-span-2">
+                  <span className="bm-f-lbl">Parent Group</span>
                   <input className="bm-u-in" value={groupQuickForm.parentName} onChange={(e) => setGroupQuickForm((f) => ({ ...f, parentName: e.target.value }))} />
-                </div>
+                </label>
               </div>
             </div>
             <div className="bm-modal-foot">
@@ -1709,28 +1996,28 @@ function StockMasterTab({ companyId }: StockMasterTabProps) {
           </div>
         </div>
         <div className="bm-filter-row">
-          <div className="bm-f-grp">
-            <label className="bm-f-lbl"><span>Search SKU / Item Code, Name (EN/AR), Group, or HS Code</span><span className="bm-ar">بحث</span></label>
+          <label className="bm-f-grp">
+            <span className="bm-f-lbl"><span>Search SKU / Item Code, Name (EN/AR), Group, or HS Code</span><span className="bm-ar">بحث</span></span>
             <input type="text" className="bm-u-in" placeholder="Search stock item..." value={search} onChange={(e) => setSearch(e.target.value)} />
-          </div>
-          <div className="bm-f-grp">
-            <label className="bm-f-lbl"><span>Stock Group</span><span className="bm-ar">مجموعة الصنف</span></label>
+          </label>
+          <label className="bm-f-grp">
+            <span className="bm-f-lbl"><span>Stock Group</span><span className="bm-ar">مجموعة الصنف</span></span>
             <select className="bm-u-sel" value={filterGroup} onChange={(e) => setFilterGroup(e.target.value)}>
               <option value="All">All Groups</option>
               {STOCK_GROUPS.map((g) => (
                 <option key={g} value={g}>{g}</option>
               ))}
             </select>
-          </div>
-          <div className="bm-f-grp">
-            <label className="bm-f-lbl"><span>Valuation Method</span><span className="bm-ar">طريقة التقييم</span></label>
+          </label>
+          <label className="bm-f-grp">
+            <span className="bm-f-lbl"><span>Valuation Method</span><span className="bm-ar">طريقة التقييم</span></span>
             <select className="bm-u-sel" value={filterVal} onChange={(e) => setFilterVal(e.target.value as 'All' | ValMethod)}>
               <option value="All">All</option>
               <option value="Weighted Average">Weighted Average</option>
               <option value="FIFO">FIFO</option>
               <option value="Standard Cost">Standard Cost</option>
             </select>
-          </div>
+          </label>
         </div>
         <div className="bm-dir-table-wrap">
           <table className="bm-l-table">
@@ -1799,38 +2086,38 @@ function StockMasterTab({ companyId }: StockMasterTabProps) {
                   </div>
                   <div className="bm-sec-body">
                     <div className="bm-f-grid-3" style={{ marginBottom: 8 }}>
-                      <div className="bm-f-grp">
-                        <label className="bm-f-lbl"><span>Item Code / SKU *</span><span className="bm-ar">رمز الصنف</span></label>
+                      <label className="bm-f-grp">
+                        <span className="bm-f-lbl"><span>Item Code / SKU *</span><span className="bm-ar">رمز الصنف</span></span>
                         <input type="text" className="bm-u-in" style={{ fontWeight: 700, color: 'var(--bm-primary)' }} value={form.code} onChange={(e) => setForm((f) => ({ ...f, code: e.target.value }))} />
-                      </div>
-                      <div className="bm-f-grp">
-                        <label className="bm-f-lbl"><span>Stock Group *</span><span className="bm-ar">المجموعة</span></label>
+                      </label>
+                      <label className="bm-f-grp">
+                        <span className="bm-f-lbl"><span>Stock Group *</span><span className="bm-ar">المجموعة</span></span>
                         <select className="bm-u-sel" value={form.group} onChange={(e) => setForm((f) => ({ ...f, group: e.target.value }))}>
                           {STOCK_GROUPS.map((g) => (
                             <option key={g} value={g}>{g}</option>
                           ))}
                         </select>
-                      </div>
-                      <div className="bm-f-grp">
-                        <label className="bm-f-lbl"><span>Category / Brand</span><span className="bm-ar">العلامة التجارية</span></label>
+                      </label>
+                      <label className="bm-f-grp">
+                        <span className="bm-f-lbl"><span>Category / Brand</span><span className="bm-ar">العلامة التجارية</span></span>
                         <input type="text" className="bm-u-in" placeholder="e.g. Soudal / Safety" value={form.category} onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))} />
-                      </div>
+                      </label>
                     </div>
 
                     <div className="bm-f-grid-2" style={{ marginBottom: 8 }}>
-                      <div className="bm-f-grp">
-                        <label className="bm-f-lbl"><span>Item Name (English) *</span><span className="bm-ar">اسم الصنف إنجليزي</span></label>
+                      <label className="bm-f-grp">
+                        <span className="bm-f-lbl"><span>Item Name (English) *</span><span className="bm-ar">اسم الصنف إنجليزي</span></span>
                         <input type="text" className="bm-u-in" value={form.nameEn} onChange={(e) => setForm((f) => ({ ...f, nameEn: e.target.value }))} />
-                      </div>
-                      <div className="bm-f-grp">
-                        <label className="bm-f-lbl"><span>Item Name (Arabic)</span><span className="bm-ar">اسم الصنف عربي</span></label>
+                      </label>
+                      <label className="bm-f-grp">
+                        <span className="bm-f-lbl"><span>Item Name (Arabic)</span><span className="bm-ar">اسم الصنف عربي</span></span>
                         <input type="text" className="bm-u-in bm-ar" value={form.nameAr} onChange={(e) => setForm((f) => ({ ...f, nameAr: e.target.value }))} />
-                      </div>
+                      </label>
                     </div>
 
                     <div className="bm-f-grid-4" style={{ marginBottom: 8 }}>
-                      <div className="bm-f-grp">
-                        <label className="bm-f-lbl"><span>Base UOM *</span><span className="bm-ar">الوحدة</span></label>
+                      <label className="bm-f-grp">
+                        <span className="bm-f-lbl"><span>Base UOM *</span><span className="bm-ar">الوحدة</span></span>
                         <select className="bm-u-sel" style={{ fontWeight: 700 }} value={form.unit} onChange={(e) => setForm((f) => ({ ...f, unit: e.target.value }))}>
                           <option value="PCS">PCS</option>
                           <option value="BOX">BOX</option>
@@ -1839,38 +2126,38 @@ function StockMasterTab({ companyId }: StockMasterTabProps) {
                           <option value="LTR">LTR</option>
                           <option value="MTR">MTR</option>
                         </select>
-                      </div>
-                      <div className="bm-f-grp">
-                        <label className="bm-f-lbl"><span>Alt. UOM</span><span className="bm-ar">وحدة بديلة</span></label>
+                      </label>
+                      <label className="bm-f-grp">
+                        <span className="bm-f-lbl"><span>Alt. UOM</span><span className="bm-ar">وحدة بديلة</span></span>
                         <input type="text" className="bm-u-in" placeholder="e.g. CTN" value={form.altUnit} onChange={(e) => setForm((f) => ({ ...f, altUnit: e.target.value }))} />
-                      </div>
-                      <div className="bm-f-grp">
-                        <label className="bm-f-lbl"><span>Conv. Factor</span><span className="bm-ar">معامل التحويل</span></label>
+                      </label>
+                      <label className="bm-f-grp">
+                        <span className="bm-f-lbl"><span>Conv. Factor</span><span className="bm-ar">معامل التحويل</span></span>
                         <input type="number" className="bm-u-in bm-num" step="0.01" value={form.convFactor} onChange={(e) => setForm((f) => ({ ...f, convFactor: parseFloat(e.target.value) || 1 }))} />
-                      </div>
-                      <div className="bm-f-grp">
-                        <label className="bm-f-lbl"><span>HS Code (ZATCA)</span><span className="bm-ar">الرمز الجمركي</span></label>
+                      </label>
+                      <label className="bm-f-grp">
+                        <span className="bm-f-lbl"><span>HS Code (ZATCA)</span><span className="bm-ar">الرمز الجمركي</span></span>
                         <input type="text" className="bm-u-in" placeholder="e.g. 3214.10.00" value={form.hsCode} onChange={(e) => setForm((f) => ({ ...f, hsCode: e.target.value }))} />
-                      </div>
+                      </label>
                     </div>
 
                     <div className="bm-f-grid-4">
-                      <div className="bm-f-grp">
-                        <label className="bm-f-lbl"><span>Standard Cost (SAR)</span><span className="bm-ar">التكلفة</span></label>
+                      <label className="bm-f-grp">
+                        <span className="bm-f-lbl"><span>Standard Cost (SAR)</span><span className="bm-ar">التكلفة</span></span>
                         <input type="number" className="bm-u-in bm-num" step="0.01" value={form.cost} onChange={(e) => setForm((f) => ({ ...f, cost: parseFloat(e.target.value) || 0 }))} />
-                      </div>
-                      <div className="bm-f-grp">
-                        <label className="bm-f-lbl"><span>Selling Price (SAR)</span><span className="bm-ar">سعر البيع</span></label>
+                      </label>
+                      <label className="bm-f-grp">
+                        <span className="bm-f-lbl"><span>Selling Price (SAR)</span><span className="bm-ar">سعر البيع</span></span>
                         <input type="number" className="bm-u-in bm-num" step="0.01" value={form.price} onChange={(e) => setForm((f) => ({ ...f, price: parseFloat(e.target.value) || 0 }))} />
-                      </div>
-                      <div className="bm-f-grp">
-                        <label className="bm-f-lbl"><span>Opening Qty</span><span className="bm-ar">الكمية الافتتاحية</span></label>
+                      </label>
+                      <label className="bm-f-grp">
+                        <span className="bm-f-lbl"><span>Opening Qty</span><span className="bm-ar">الكمية الافتتاحية</span></span>
                         <input type="number" className="bm-u-in bm-num" step="0.01" style={{ fontWeight: 700, color: 'var(--bm-primary)' }} value={form.openingQty} onChange={(e) => setForm((f) => ({ ...f, openingQty: parseFloat(e.target.value) || 0 }))} />
-                      </div>
-                      <div className="bm-f-grp">
-                        <label className="bm-f-lbl"><span>Opening Value (SAR)</span><span className="bm-ar">القيمة الافتتاحية</span></label>
+                      </label>
+                      <label className="bm-f-grp">
+                        <span className="bm-f-lbl"><span>Opening Value (SAR)</span><span className="bm-ar">القيمة الافتتاحية</span></span>
                         <input type="text" className="bm-u-in bm-num" readOnly value={fmt(openingValue)} style={{ fontWeight: 700, color: 'var(--bm-primary)' }} />
-                      </div>
+                      </label>
                     </div>
                   </div>
                 </div>
@@ -1882,29 +2169,29 @@ function StockMasterTab({ companyId }: StockMasterTabProps) {
                   </div>
                   <div className="bm-sec-body">
                     <div className="bm-f-grid-2" style={{ marginBottom: 6 }}>
-                      <div className="bm-f-grp">
-                        <label className="bm-f-lbl"><span>Costing Method</span><span className="bm-ar">طريقة التكلفة</span></label>
+                      <label className="bm-f-grp">
+                        <span className="bm-f-lbl"><span>Costing Method</span><span className="bm-ar">طريقة التكلفة</span></span>
                         <select className="bm-u-sel" value={form.valMethod} onChange={(e) => setForm((f) => ({ ...f, valMethod: e.target.value as ValMethod }))}>
                           <option value="Weighted Average">Weighted Average</option>
                           <option value="FIFO">FIFO</option>
                           <option value="Standard Cost">Standard Cost</option>
                         </select>
-                      </div>
-                      <div className="bm-f-grp">
-                        <label className="bm-f-lbl"><span>KSA VAT Rate</span><span className="bm-ar">نسبة الضريبة</span></label>
+                      </label>
+                      <label className="bm-f-grp">
+                        <span className="bm-f-lbl"><span>KSA VAT Rate</span><span className="bm-ar">نسبة الضريبة</span></span>
                         <select className="bm-u-sel" style={{ fontWeight: 700 }} value={form.vatRate} onChange={(e) => setForm((f) => ({ ...f, vatRate: parseFloat(e.target.value) || 0 }))}>
                           <option value={15}>15% (Standard VAT)</option>
                           <option value={0}>0% (Zero-Rated / Export)</option>
                         </select>
-                      </div>
-                      <div className="bm-f-grp">
-                        <label className="bm-f-lbl"><span>Reorder Level</span><span className="bm-ar">حد إعادة الطلب</span></label>
+                      </label>
+                      <label className="bm-f-grp">
+                        <span className="bm-f-lbl"><span>Reorder Level</span><span className="bm-ar">حد إعادة الطلب</span></span>
                         <input type="number" className="bm-u-in bm-num" value={form.reorderLevel} onChange={(e) => setForm((f) => ({ ...f, reorderLevel: parseFloat(e.target.value) || 0 }))} />
-                      </div>
-                      <div className="bm-f-grp">
-                        <label className="bm-f-lbl"><span>Default Godown</span><span className="bm-ar">المستودع الافتراضي</span></label>
+                      </label>
+                      <label className="bm-f-grp">
+                        <span className="bm-f-lbl"><span>Default Godown</span><span className="bm-ar">المستودع الافتراضي</span></span>
                         <input type="text" className="bm-u-in" value={form.defaultGodown} onChange={(e) => setForm((f) => ({ ...f, defaultGodown: e.target.value }))} />
-                      </div>
+                      </label>
                     </div>
 
                     <div className="bm-tgl-row">

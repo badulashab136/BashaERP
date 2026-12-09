@@ -14,6 +14,11 @@ interface Supplier {
   // Segment from ledgers.category, and the default address's email.
   group: string;
   email: string;
+  // 'Approved' | 'On Hold' | 'Blocked' from the ledger master. A blocked
+  // supplier must not receive new orders.
+  status: string;
+  // Set when the supplier's CR or VAT certificate has lapsed.
+  docsExpired: boolean;
   // From ledgers.supplier_type ('Local' | 'Import'). An import supplier's
   // PO carries no VAT — import VAT is paid at customs on the clearance,
   // not on the supplier's invoice. Null on rows saved before that column
@@ -69,9 +74,9 @@ export interface PurchasingPageProps {
    MOCK DATA (Replace with Supabase fetches)
    ========================================= */
 const SUPPLIERS: Supplier[] = [
-  { id: 'SUP-001', code: 'SUP-001', nameEn: 'Trade Creditors Control', balance: 12450.00, currency: 'SAR', group: '', email: '', supplierType: 'Local' },
-  { id: 'SUP-002', code: 'SUP-002', nameEn: 'Riyadh Packaging Co.', balance: 0, currency: 'SAR', group: '', email: '', supplierType: 'Local' },
-  { id: 'SUP-003', code: 'SUP-003', nameEn: 'Eastern Logistics Hub', balance: 8540.50, currency: 'USD', group: '', email: '', supplierType: 'Import' },
+  { id: 'SUP-001', code: 'SUP-001', nameEn: 'Trade Creditors Control', balance: 12450.00, currency: 'SAR', group: '', email: '', status: 'Approved', docsExpired: false, supplierType: 'Local' },
+  { id: 'SUP-002', code: 'SUP-002', nameEn: 'Riyadh Packaging Co.', balance: 0, currency: 'SAR', group: '', email: '', status: 'Approved', docsExpired: false, supplierType: 'Local' },
+  { id: 'SUP-003', code: 'SUP-003', nameEn: 'Eastern Logistics Hub', balance: 8540.50, currency: 'USD', group: '', email: '', status: 'Approved', docsExpired: false, supplierType: 'Import' },
 ];
 
 const USERS: DropdownOption[] = [
@@ -115,6 +120,16 @@ const STOCK_ITEMS: StockItem[] = [
 // Supplier-specific negotiated prices (replace with a real lookup — see note below).
 // { [supplierId]: { [itemCode]: price } }. Any item/supplier combo not listed here
 // falls back to STOCK_ITEMS' standard/catalog price.
+// True when a stored expiry date is in the past.
+const hasLapsed = (iso: string | null) => {
+  if (!iso) return false;
+  const when = new Date(`${iso}T00:00:00`);
+  if (Number.isNaN(when.getTime())) return false;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return when.getTime() < today.getTime();
+};
+
 const SUPPLIER_ITEM_PRICES: Record<string, Record<string, number>> = {
   'SUP-001': { 'IT-001': 17.50, 'IT-003': 9.00 },
   'SUP-002': { 'IT-002': 23.00, 'IT-004': 7.00 },
@@ -440,7 +455,7 @@ function NewSupplierModal({ initialName, onCancel, onSave }: NewSupplierModalPro
             style={!canSave ? { opacity: .5, cursor: 'not-allowed' } : undefined}
             onClick={() => {
               if (!canSave) return;
-              onSave({ id: code.trim(), code: code.trim(), nameEn: nameEn.trim(), balance: 0, currency: 'SAR', group: '', email: '', supplierType: 'Local' });
+              onSave({ id: code.trim(), code: code.trim(), nameEn: nameEn.trim(), balance: 0, currency: 'SAR', group: '', email: '', status: 'Approved', docsExpired: false, supplierType: 'Local' });
             }}
           >
             Add Supplier
@@ -539,6 +554,19 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
 
   // Suppliers are local state too, so a new one can be added inline from the PO.
   const [suppliers, setSuppliers] = useState<Supplier[]>(SUPPLIERS);
+
+  const selectedSupplier = suppliers.find((s) => s.id === supplierId);
+  const supplierBlocked = selectedSupplier?.status === 'Blocked';
+  const supplierWarning = selectedSupplier
+    ? (supplierBlocked
+        ? `${selectedSupplier.nameEn} is Blocked in the ledger master — no new orders.`
+        : selectedSupplier.status === 'On Hold'
+          ? `${selectedSupplier.nameEn} is On Hold. Check before committing this order.`
+          : selectedSupplier.docsExpired
+            ? `${selectedSupplier.nameEn} has a lapsed CR or VAT certificate.`
+            : '')
+    : '';
+
   const [newSupplierQuery, setNewSupplierQuery] = useState<string | null>(null);
 
   // Branches and godowns, loaded from the company's real masters when
@@ -558,7 +586,7 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
     (async () => {
       const [companyRes, ledgerRes, itemRes, godownRes, branchRes, countRes, gitCountRes] = await Promise.all([
         supabase!.from('companies').select('prefix_po').eq('id', companyId).single(),
-        supabase!.from('ledgers').select('id, code, name_en, opening_balance, currency, supplier_type, category, account_groups(name_en)').eq('company_id', companyId),
+        supabase!.from('ledgers').select('id, code, name_en, opening_balance, currency, supplier_type, category, supplier_status, cr_expiry, vat_cert_expiry, account_groups(name_en)').eq('company_id', companyId),
         supabase!.from('stock_items').select('id, code, name_en, unit, price, stock_item_godowns(name, qty)').eq('company_id', companyId),
         supabase!.from('stock_item_godowns').select('name, stock_items!inner(company_id)').eq('stock_items.company_id', companyId),
         supabase!.from('branches').select('branch_code, name_en, linked_godown').eq('company_id', companyId),
@@ -570,7 +598,7 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
       if (!companyRes.error && companyRes.data?.prefix_po) setPoPrefix(`${companyRes.data.prefix_po}-`);
 
       if (!ledgerRes.error && ledgerRes.data) {
-        type LedgerRow = { id: string; code: string; name_en: string; opening_balance: number; currency: string | null; supplier_type: string | null; category: string | null; account_groups: { name_en: string } | { name_en: string }[] | null };
+        type LedgerRow = { id: string; code: string; name_en: string; opening_balance: number; currency: string | null; supplier_type: string | null; category: string | null; supplier_status: string | null; cr_expiry: string | null; vat_cert_expiry: string | null; account_groups: { name_en: string } | { name_en: string }[] | null };
         const rows = ledgerRes.data as unknown as LedgerRow[];
         const toGroupName = (g: LedgerRow['account_groups']) => (Array.isArray(g) ? g[0]?.name_en : g?.name_en);
         const supplierRows = rows.filter((r) => toGroupName(r.account_groups) === 'Sundry Creditors');
@@ -587,7 +615,7 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
           });
         }
         if (supplierRows.length) {
-          setSuppliers(supplierRows.map((r) => ({ id: r.id, code: r.code, nameEn: r.name_en, balance: Number(r.opening_balance) || 0, currency: r.currency || 'SAR', group: r.category || '', email: emailByLedger[r.id] || '', supplierType: r.supplier_type || ((r.currency && r.currency !== 'SAR') ? 'Import' : 'Local') })));
+          setSuppliers(supplierRows.map((r) => ({ id: r.id, code: r.code, nameEn: r.name_en, balance: Number(r.opening_balance) || 0, currency: r.currency || 'SAR', group: r.category || '', email: emailByLedger[r.id] || '', status: r.supplier_status || 'Approved', docsExpired: hasLapsed(r.cr_expiry) || hasLapsed(r.vat_cert_expiry), supplierType: r.supplier_type || ((r.currency && r.currency !== 'SAR') ? 'Import' : 'Local') })));
         }
       }
 
@@ -930,6 +958,12 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
         setSaveError('Add at least one item line');
         return;
       }
+      if (supplierBlocked) {
+        setSaveState('error');
+        setSaveError('This supplier is Blocked in the ledger master — no new orders.');
+        return;
+      }
+
       setSaveState('saving');
       setSaveError('');
 
@@ -961,7 +995,7 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
         else setSavedCount((c) => c + 1);
       }
     },
-    [buildDocRow, companyId, docId, docType, lines, supplierId],
+    [buildDocRow, companyId, docId, docType, lines, supplierId, supplierBlocked],
   );
 
   // Checks every line on this GIT against the open quantity on its source PO.
@@ -1128,12 +1162,18 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
   };
 
   // Dropdown options mapped for rendering
-  const supplierOptions: DropdownOption[] = suppliers.map(s => ({
-    value: s.id,
-    label: `${s.code} — ${s.nameEn}`,
-    meta: `SAR ${fmt(s.balance)}${s.balance > 0 ? ' Cr' : ''}`,
-    metaClass: s.balance > 0 ? 'warning' : 'success'
-  }));
+  // A blocked or on-hold supplier still appears, so you can see why you
+  // cannot order from them, but the status replaces the balance in the meta.
+  const supplierOptions: DropdownOption[] = suppliers.map(s => {
+    const flagged = s.status !== 'Approved' || s.docsExpired;
+    const flag = s.status !== 'Approved' ? s.status : 'Docs expired';
+    return {
+      value: s.id,
+      label: `${s.code} — ${s.nameEn}`,
+      meta: flagged ? flag : `SAR ${fmt(s.balance)}${s.balance > 0 ? ' Cr' : ''}`,
+      metaClass: flagged ? 'warning' : (s.balance > 0 ? 'warning' : 'success'),
+    };
+  });
 
   const itemOptions: DropdownOption[] = stockItems.map(item => {
     const qty = getStockQty(item, godown);
@@ -1320,6 +1360,9 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
         .mode-badge { display: inline-flex; align-items: center; gap: 5px; margin-left: 8px; padding: 2px 8px; border-radius: 10px; font-size: 10px; font-weight: 600; border: 1px solid; }
         .mode-badge i { font-size: 9px; }
         .mode-badge-cur { font-weight: 700; padding-left: 5px; margin-left: 1px; border-left: 1px solid currentColor; opacity: .85; }
+        .supplier-flag { display: flex; align-items: flex-start; gap: 6px; margin-top: 6px; padding: 5px 8px; border-radius: 4px; font-size: 10px; line-height: 1.4; color: #b45309; background: #fffbeb; border: 1px solid #fde68a; }
+        .supplier-flag-blocked { color: #b91c1c; background: #fef2f2; border-color: #fecaca; }
+        .supplier-flag i { margin-top: 1px; }
         .mode-local { color: #1d4ed8; background: #eff6ff; border-color: #bfdbfe; }
         .mode-import { color: #b45309; background: #fffbeb; border-color: #fde68a; }
         .git-orders-note { display: block; padding: 3px 0; font-size: 10.5px; color: var(--text-muted); border-bottom: 1.5px solid var(--border); min-height: 20px; }
@@ -1532,6 +1575,11 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
                         onCreateNew={(q) => setNewSupplierQuery(q)}
                         createLabel="Add new supplier"
                       />
+                    )}
+                    {supplierWarning && (
+                      <div className={`supplier-flag${supplierBlocked ? ' supplier-flag-blocked' : ''}`}>
+                        <i className={`fa-solid ${supplierBlocked ? 'fa-ban' : 'fa-triangle-exclamation'}`} /> {supplierWarning}
+                      </div>
                     )}
                   </div>
                   <div className="form-row"><label>Supplier Name (Arabic)</label><input type="text" dir="rtl" value={supplierAr} onChange={e => setSupplierAr(e.target.value)} /></div>
