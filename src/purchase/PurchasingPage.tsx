@@ -11,6 +11,9 @@ interface Supplier {
   balance: number;
   // From ledgers.currency. Decides dual pricing and the FX rate.
   currency: string;
+  // Segment from ledgers.category, and the default address's email.
+  group: string;
+  email: string;
   // From ledgers.supplier_type ('Local' | 'Import'). An import supplier's
   // PO carries no VAT — import VAT is paid at customs on the clearance,
   // not on the supplier's invoice. Null on rows saved before that column
@@ -66,9 +69,9 @@ export interface PurchasingPageProps {
    MOCK DATA (Replace with Supabase fetches)
    ========================================= */
 const SUPPLIERS: Supplier[] = [
-  { id: 'SUP-001', code: 'SUP-001', nameEn: 'Trade Creditors Control', balance: 12450.00, currency: 'SAR', supplierType: 'Local' },
-  { id: 'SUP-002', code: 'SUP-002', nameEn: 'Riyadh Packaging Co.', balance: 0, currency: 'SAR', supplierType: 'Local' },
-  { id: 'SUP-003', code: 'SUP-003', nameEn: 'Eastern Logistics Hub', balance: 8540.50, currency: 'USD', supplierType: 'Import' },
+  { id: 'SUP-001', code: 'SUP-001', nameEn: 'Trade Creditors Control', balance: 12450.00, currency: 'SAR', group: '', email: '', supplierType: 'Local' },
+  { id: 'SUP-002', code: 'SUP-002', nameEn: 'Riyadh Packaging Co.', balance: 0, currency: 'SAR', group: '', email: '', supplierType: 'Local' },
+  { id: 'SUP-003', code: 'SUP-003', nameEn: 'Eastern Logistics Hub', balance: 8540.50, currency: 'USD', group: '', email: '', supplierType: 'Import' },
 ];
 
 const USERS: DropdownOption[] = [
@@ -437,7 +440,7 @@ function NewSupplierModal({ initialName, onCancel, onSave }: NewSupplierModalPro
             style={!canSave ? { opacity: .5, cursor: 'not-allowed' } : undefined}
             onClick={() => {
               if (!canSave) return;
-              onSave({ id: code.trim(), code: code.trim(), nameEn: nameEn.trim(), balance: 0, currency: 'SAR', supplierType: 'Local' });
+              onSave({ id: code.trim(), code: code.trim(), nameEn: nameEn.trim(), balance: 0, currency: 'SAR', group: '', email: '', supplierType: 'Local' });
             }}
           >
             Add Supplier
@@ -460,6 +463,7 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
   const [poNumber, setPoNumber] = useState('');
   const [reference, setReference] = useState('');
   const [remarks, setRemarks] = useState('');
+  const [expectedDate, setExpectedDate] = useState('');
   // Import documents only. docCurrency follows the supplier; fxRate is typed
   // per document and frozen on it, so a later rate move never restates an
   // order that was already placed.
@@ -554,7 +558,7 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
     (async () => {
       const [companyRes, ledgerRes, itemRes, godownRes, branchRes, countRes, gitCountRes] = await Promise.all([
         supabase!.from('companies').select('prefix_po').eq('id', companyId).single(),
-        supabase!.from('ledgers').select('id, code, name_en, opening_balance, currency, supplier_type, account_groups(name_en)').eq('company_id', companyId),
+        supabase!.from('ledgers').select('id, code, name_en, opening_balance, currency, supplier_type, category, account_groups(name_en)').eq('company_id', companyId),
         supabase!.from('stock_items').select('id, code, name_en, unit, price, stock_item_godowns(name, qty)').eq('company_id', companyId),
         supabase!.from('stock_item_godowns').select('name, stock_items!inner(company_id)').eq('stock_items.company_id', companyId),
         supabase!.from('branches').select('branch_code, name_en, linked_godown').eq('company_id', companyId),
@@ -566,12 +570,24 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
       if (!companyRes.error && companyRes.data?.prefix_po) setPoPrefix(`${companyRes.data.prefix_po}-`);
 
       if (!ledgerRes.error && ledgerRes.data) {
-        type LedgerRow = { id: string; code: string; name_en: string; opening_balance: number; currency: string | null; supplier_type: string | null; account_groups: { name_en: string } | { name_en: string }[] | null };
+        type LedgerRow = { id: string; code: string; name_en: string; opening_balance: number; currency: string | null; supplier_type: string | null; category: string | null; account_groups: { name_en: string } | { name_en: string }[] | null };
         const rows = ledgerRes.data as unknown as LedgerRow[];
         const toGroupName = (g: LedgerRow['account_groups']) => (Array.isArray(g) ? g[0]?.name_en : g?.name_en);
         const supplierRows = rows.filter((r) => toGroupName(r.account_groups) === 'Sundry Creditors');
+        // Email lives on the ledger's default address, not on the ledger itself.
+        const emailByLedger: Record<string, string> = {};
         if (supplierRows.length) {
-          setSuppliers(supplierRows.map((r) => ({ id: r.id, code: r.code, nameEn: r.name_en, balance: Number(r.opening_balance) || 0, currency: r.currency || 'SAR', supplierType: r.supplier_type || ((r.currency && r.currency !== 'SAR') ? 'Import' : 'Local') })));
+          const { data: addrRows } = await supabase!
+            .from('ledger_addresses')
+            .select('ledger_id, email, is_default')
+            .in('ledger_id', supplierRows.map((r) => r.id));
+          (addrRows || []).forEach((a: { ledger_id: string; email: string | null; is_default: boolean }) => {
+            if (!a.email) return;
+            if (a.is_default || !emailByLedger[a.ledger_id]) emailByLedger[a.ledger_id] = a.email;
+          });
+        }
+        if (supplierRows.length) {
+          setSuppliers(supplierRows.map((r) => ({ id: r.id, code: r.code, nameEn: r.name_en, balance: Number(r.opening_balance) || 0, currency: r.currency || 'SAR', group: r.category || '', email: emailByLedger[r.id] || '', supplierType: r.supplier_type || ((r.currency && r.currency !== 'SAR') ? 'Import' : 'Local') })));
         }
       }
 
@@ -880,6 +896,9 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
       warehouse: godown,
       branch: branch || null,
       payment_terms: payment,
+      expected_arrival_date: expectedDate ? expectedDate.split('-').reverse().join('-') : null,
+      supplier_group: supplier?.group || null,
+      supplier_email: supplier?.email || null,
       currency: docCurrency,
       fx_rate: docCurrency !== 'SAR' ? fxRate : 1,
       reference: reference || null,
@@ -891,7 +910,7 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
       vat_total: totals.vat,
       grand_total: totals.total,
     };
-  }, [companyId, docType, isGit, docCurrency, isImport, fxRate, selectedPoIds, selectedPoNumbers, poNumber, poDate, supplierId, suppliers, supplierAr, vatNo, phone, address, godown, branch, payment, reference, requestedBy, remarks, lines, totals]);
+  }, [companyId, docType, isGit, docCurrency, isImport, fxRate, expectedDate, selectedPoIds, selectedPoNumbers, poNumber, poDate, supplierId, suppliers, supplierAr, vatNo, phone, address, godown, branch, payment, reference, requestedBy, remarks, lines, totals]);
 
   // Shared by Save Draft and Approve PO — only `status` differs between them.
   const persistPurchaseOrder = useCallback(
@@ -1003,6 +1022,7 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
     setPoNumber('');
     setReference('');
     setRemarks('');
+    setExpectedDate('');
     setDocCurrency('SAR');
     setDocImport(false);
     setFxRate(3.75);
@@ -1079,6 +1099,7 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
     setBranch(data.branch || '');
     if (data.warehouse) setGodown(data.warehouse);
     if (data.payment_terms) setPayment(data.payment_terms);
+    setExpectedDate(data.expected_arrival_date ? String(data.expected_arrival_date).split('-').reverse().join('-') : '');
     setDocCurrency(data.currency || 'SAR');
     setDocImport(Number(data.vat_total) === 0 && (data.currency || 'SAR') !== 'SAR');
     setFxRate(Number(data.fx_rate) > 0 ? Number(data.fx_rate) : 3.75);
@@ -1528,6 +1549,16 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
                     </div>
                   )}
                   <div className="input-inline-row">
+                    <label>Expected Date</label>
+                    <div className="input-wrap">
+                      <input
+                        type="date"
+                        value={expectedDate ? expectedDate.split('-').reverse().join('-') : ''}
+                        onChange={(e) => setExpectedDate(e.target.value ? e.target.value.split('-').reverse().join('-') : '')}
+                      />
+                    </div>
+                  </div>
+                  <div className="input-inline-row">
                     <label>Requested By</label>
                     <div className="input-wrap">
                       <SearchableDropdown value={requestedBy} options={USERS} placeholder="Select User..." onChange={setRequestedBy} />
@@ -1881,7 +1912,14 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
           <div className="footer">
             <div className="status-badge">{saveState === 'saving' ? 'Saving…' : docStatus}</div>
             <div className="footer-actions">
-              <button className="po-btn"><i className="fa-solid fa-print" /> Print</button>
+              <button
+                className="po-btn"
+                disabled={!docId}
+                title={docId ? 'Open the printable A4 view' : 'Save the document first'}
+                onClick={() => docId && window.open(`/print/po/${docId}`, '_blank', 'noopener')}
+              >
+                <i className="fa-solid fa-print" /> Print
+              </button>
               <button className="po-btn" disabled={saveState === 'saving'} onClick={() => persistPurchaseOrder('Draft')}>Save Draft</button>
               <button className="po-btn po-btn-primary" disabled={saveState === 'saving'} onClick={() => persistPurchaseOrder('Approved')}>{docType === 'goods_in_transit' ? 'Approve GIT' : 'Approve PO'}</button>
             </div>

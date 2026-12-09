@@ -7,6 +7,7 @@ import { EmployeeMasterConnected } from './people/EmployeeMasterConnected';
 import { ImportDataConnected } from './importdata/ImportDataConnected';
 import { PurchasingConnected } from './purchase/PurchasingConnected';
 import { StyleGuidePage } from './settings/StyleGuidePage';
+import { PurchaseOrderPrint } from './purchase/PurchaseOrderPrint';
 
 // All page content has been removed for now ("remove all the content except
 // sidebar" — we're rebuilding from scratch). Every URL under the Shell just
@@ -19,6 +20,10 @@ import { StyleGuidePage } from './settings/StyleGuidePage';
 export function AppRoutes() {
   return (
     <Routes>
+      {/* Outside the Shell: the print view is a bare A4 page with no sidebar,
+          but still inside the auth and company gates so it can read the
+          document and the company's branding. */}
+      <Route path="print/po/:id" element={<PurchaseOrderPrint />} />
       <Route element={<Shell />}>
         <Route path="company" element={<CompanyProfileConnected />} />
         <Route path="accounts" element={<ChartOfAccountsConnected />} />
