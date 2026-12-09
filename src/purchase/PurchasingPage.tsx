@@ -1315,6 +1315,13 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
         .saved-po-status-approved { background: #dcfce7; color: var(--success); }
         .saved-po-type { margin-left: 6px; font-size: 9px; font-weight: 600; color: var(--text-muted); border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; }
         .origin-tag { margin-left: 10px; font-size: 11px; color: var(--text-muted); }
+        /* Says at a glance whether this document carries VAT, which is the
+           difference the person on the screen actually cares about. */
+        .mode-badge { display: inline-flex; align-items: center; gap: 5px; margin-left: 8px; padding: 2px 8px; border-radius: 10px; font-size: 10px; font-weight: 600; border: 1px solid; }
+        .mode-badge i { font-size: 9px; }
+        .mode-badge-cur { font-weight: 700; padding-left: 5px; margin-left: 1px; border-left: 1px solid currentColor; opacity: .85; }
+        .mode-local { color: #1d4ed8; background: #eff6ff; border-color: #bfdbfe; }
+        .mode-import { color: #b45309; background: #fffbeb; border-color: #fde68a; }
         .git-orders-note { display: block; padding: 3px 0; font-size: 10.5px; color: var(--text-muted); border-bottom: 1.5px solid var(--border); min-height: 20px; }
         .fx-cur { font-size: 9.5px; color: var(--text-muted); white-space: nowrap; }
         .import-vat-note { font-size: 9.5px; color: var(--text-muted); font-style: italic; }
@@ -1432,6 +1439,19 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
             <div className="tab-group">
               <div className="tab-title">{docType === 'goods_in_transit' ? 'Goods In Transit' : 'Purchase Orders'}</div>
               <div className="doc-badge">{docId ? poNumber : (docType === 'goods_in_transit' ? 'New GIT' : 'New PO')}</div>
+              {supplierId && (
+                <span
+                  className={`mode-badge ${isImport ? 'mode-import' : 'mode-local'}`}
+                  title={isImport
+                    ? 'Import supplier — no VAT on this document; import VAT is paid to customs on the declaration'
+                    : 'Local supplier — KSA VAT applies'}
+                >
+                  <i className={`fa-solid ${isImport ? 'fa-ship' : 'fa-location-dot'}`} />
+                  {isImport ? 'Import' : 'Local'} {isGit ? 'GIT' : 'PO'}
+                  <span className="mode-badge-cur">{docCurrency}</span>
+                  {isImport && <span className="mode-badge-cur">No VAT</span>}
+                </span>
+              )}
               {isGit && selectedPoNumbers.length > 0 && (
                 <span className="origin-tag">Against {selectedPoNumbers.length > 1 ? 'POs' : 'PO'} {selectedPoNumbers.join(', ')}</span>
               )}
