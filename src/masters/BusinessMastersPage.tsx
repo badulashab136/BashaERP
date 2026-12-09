@@ -255,6 +255,7 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
   const [badge, setBadge] = useState<{ text: string; saved: boolean }>({ text: 'New Ledger', saved: false });
   const [audit, setAudit] = useState('Ready · TallyPrime Ledger Master');
   const [modalOpen, setModalOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState('general');
 
   const [search, setSearch] = useState('');
   const [filterGroup, setFilterGroup] = useState('All');
@@ -399,6 +400,7 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
     setSelectedId(null);
     setBadge({ text: 'New Ledger', saved: false });
     setForm(blankForm(`LDG-${100 + ledgers.length + 1}`, groups.find((g) => g.nameEn === 'Sundry Debtors')?.id || groups[0]?.id || ''));
+    setActiveTab('general');
     setModalOpen(true);
   }
 
@@ -573,6 +575,25 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
   const isParty = selectedGroup?.nameEn === 'Sundry Debtors' || selectedGroup?.nameEn === 'Sundry Creditors';
   const isSupplier = selectedGroup?.nameEn === 'Sundry Creditors';
 
+  // The modal is tabbed. Which tabs exist depends on the group: a plain
+  // ledger has only General, a customer gains the party tabs, and a supplier
+  // also gets Trade & Shipping.
+  const modalTabs = useMemo(() => {
+    const t: { id: string; label: string }[] = [{ id: 'general', label: 'General' }];
+    if (isParty) {
+      t.push({ id: 'identity', label: 'Identity & Compliance' });
+      t.push({ id: 'credit', label: 'Credit & Banking' });
+    }
+    if (isSupplier) t.push({ id: 'trade', label: 'Trade & Shipping' });
+    if (isParty) t.push({ id: 'addresses', label: 'Addresses' });
+    return t;
+  }, [isParty, isSupplier]);
+
+  // Changing the group can remove the tab you are standing on.
+  useEffect(() => {
+    if (!modalTabs.some((t) => t.id === activeTab)) setActiveTab('general');
+  }, [modalTabs, activeTab]);
+
   if (loading) return <p className="empty">Loading…</p>;
 
   return (
@@ -671,71 +692,109 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
               <button type="button" className="bm-modal-close" onClick={closeModal}>✕</button>
             </div>
             <div className="bm-modal-body">
-      <div className="bm-grid-2">
-        <div className="bm-sec-box">
-          <div className="bm-sec-head">
-            <span>Core Ledger Details</span>
-            <span className="bm-ar">بيانات الحساب</span>
+      {/* Identity strip — stays visible on every tab so you always know
+          which ledger you are editing. */}
+      <div className="bm-idstrip">
+        <span className="bm-idstrip-code">{form.code || 'New'}</span>
+        <span className="bm-idstrip-sep">|</span>
+        <span className="bm-idstrip-name">{form.nameEn || 'Unnamed ledger'}</span>
+        <span className="bm-idstrip-sep">|</span>
+        <span className="bm-idstrip-group">{selectedGroup?.nameEn || 'No group'}</span>
+        {isParty && <span className="bm-idstrip-cur">{form.currency}</span>}
+        {isSupplier && (
+          <span className={`bm-idstrip-status bm-st-${form.supplierStatus.replace(/\s+/g, '-').toLowerCase()}`}>{form.supplierStatus}</span>
+        )}
+        {!form.active && <span className="bm-idstrip-inactive">Inactive</span>}
+      </div>
+
+      <div className="bm-tabs" role="tablist">
+        {modalTabs.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === t.id}
+            className={`bm-tab${activeTab === t.id ? ' bm-tab-on' : ''}`}
+            onClick={() => setActiveTab(t.id)}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {activeTab === 'general' && (
+        <div className="bm-grid-2">
+          <div className="bm-sec-box">
+            <div className="bm-sec-head">
+              <span>Identification</span>
+              <span className="bm-ar">بيانات الحساب</span>
+            </div>
+            <div className="bm-sec-body">
+              <div className="bm-f-grid-2" style={{ marginBottom: 8 }}>
+                <div className="bm-f-grp">
+                  <label className="bm-f-lbl"><span>Ledger Code *</span><span className="bm-ar">الرمز</span></label>
+                  <input
+                    type="text"
+                    className="bm-u-in"
+                    style={{ fontWeight: 700, color: 'var(--bm-primary)' }}
+                    value={form.code}
+                    onChange={(e) => setForm((f) => ({ ...f, code: e.target.value }))}
+                  />
+                </div>
+                <div className="bm-f-grp">
+                  <label className="bm-f-lbl"><span>Under Group *</span><span className="bm-ar">تحت مجموعة</span></label>
+                  <ManagedDropdown
+                    value={form.groupId}
+                    options={groups.map((g) => ({ id: g.id, label: g.nameEn, sublabel: g.nature }))}
+                    placeholder="Select group…"
+                    onChange={onGroupChange}
+                    onAddNew={openGroupQuickNew}
+                    addLabel="+ Add New Group"
+                    onEdit={openGroupQuickEdit}
+                    onDelete={deleteGroupQuick}
+                    underlineClass="bm-u-in"
+                  />
+                </div>
+                <div className="bm-f-grp">
+                  <label className="bm-f-lbl"><span>Ledger Name (EN) *</span><span className="bm-ar">الاسم إنجليزي</span></label>
+                  <input type="text" className="bm-u-in" placeholder="e.g. Soudal NV" value={form.nameEn} onChange={(e) => setForm((f) => ({ ...f, nameEn: e.target.value }))} />
+                </div>
+                <div className="bm-f-grp">
+                  <label className="bm-f-lbl"><span>Ledger Name (AR)</span><span className="bm-ar">الاسم عربي</span></label>
+                  <input type="text" className="bm-u-in bm-ar" placeholder="اسم المورد" value={form.nameAr} onChange={(e) => setForm((f) => ({ ...f, nameAr: e.target.value }))} />
+                </div>
+              </div>
+
+              <div className="bm-f-grid-2">
+                <div className="bm-f-grp">
+                  <label className="bm-f-lbl"><span>Opening Balance (SAR)</span><span className="bm-ar">الرصيد الافتتاحي</span></label>
+                  <input
+                    type="number"
+                    className="bm-u-in bm-num"
+                    step="0.01"
+                    style={{ fontWeight: 700, color: 'var(--bm-primary)' }}
+                    value={form.openingBalance}
+                    onChange={(e) => setForm((f) => ({ ...f, openingBalance: parseFloat(e.target.value) || 0 }))}
+                  />
+                </div>
+                <div className="bm-f-grp">
+                  <label className="bm-f-lbl"><span>Dr / Cr</span><span className="bm-ar">مدين / دائن</span></label>
+                  <select className="bm-u-sel" style={{ fontWeight: 700 }} value={form.drcr} onChange={(e) => setForm((f) => ({ ...f, drcr: e.target.value as DrCr }))}>
+                    <option value="Dr">Dr (Debit)</option>
+                    <option value="Cr">Cr (Credit)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
           </div>
-          <div className="bm-sec-body">
-            <div className="bm-f-grid-3" style={{ marginBottom: 8 }}>
-              <div className="bm-f-grp">
-                <label className="bm-f-lbl"><span>Ledger Code *</span><span className="bm-ar">الرمز</span></label>
-                <input
-                  type="text"
-                  className="bm-u-in"
-                  style={{ fontWeight: 700, color: 'var(--bm-primary)' }}
-                  value={form.code}
-                  onChange={(e) => setForm((f) => ({ ...f, code: e.target.value }))}
-                />
-              </div>
-              <div className="bm-f-grp bm-span-2">
-                <label className="bm-f-lbl"><span>Under Group *</span><span className="bm-ar">تحت مجموعة</span></label>
-                <ManagedDropdown
-                  value={form.groupId}
-                  options={groups.map((g) => ({ id: g.id, label: g.nameEn, sublabel: g.nature }))}
-                  placeholder="Select group…"
-                  onChange={onGroupChange}
-                  onAddNew={openGroupQuickNew}
-                  addLabel="+ Add New Group"
-                  onEdit={openGroupQuickEdit}
-                  onDelete={deleteGroupQuick}
-                  underlineClass="bm-u-in"
-                />
-              </div>
-            </div>
 
-            <div className="bm-f-grid-2" style={{ marginBottom: 8 }}>
-              <div className="bm-f-grp">
-                <label className="bm-f-lbl"><span>Ledger Name (EN) *</span><span className="bm-ar">الاسم إنجليزي</span></label>
-                <input type="text" className="bm-u-in" value={form.nameEn} onChange={(e) => setForm((f) => ({ ...f, nameEn: e.target.value }))} />
-              </div>
-              <div className="bm-f-grp">
-                <label className="bm-f-lbl"><span>Ledger Name (AR)</span><span className="bm-ar">الاسم عربي</span></label>
-                <input type="text" className="bm-u-in bm-ar" value={form.nameAr} onChange={(e) => setForm((f) => ({ ...f, nameAr: e.target.value }))} />
-              </div>
+          <div className="bm-sec-box">
+            <div className="bm-sec-head">
+              <span>Classification &amp; Status</span>
+              <span className="bm-ar">التصنيف والحالة</span>
             </div>
-
-            <div className="bm-f-grid-3">
-              <div className="bm-f-grp">
-                <label className="bm-f-lbl"><span>Opening Balance (SAR)</span><span className="bm-ar">الرصيد الافتتاحي</span></label>
-                <input
-                  type="number"
-                  className="bm-u-in bm-num"
-                  step="0.01"
-                  style={{ fontWeight: 700, color: 'var(--bm-primary)' }}
-                  value={form.openingBalance}
-                  onChange={(e) => setForm((f) => ({ ...f, openingBalance: parseFloat(e.target.value) || 0 }))}
-                />
-              </div>
-              <div className="bm-f-grp">
-                <label className="bm-f-lbl"><span>Dr / Cr</span><span className="bm-ar">مدين / دائن</span></label>
-                <select className="bm-u-sel" style={{ fontWeight: 700 }} value={form.drcr} onChange={(e) => setForm((f) => ({ ...f, drcr: e.target.value as DrCr }))}>
-                  <option value="Dr">Dr (Debit)</option>
-                  <option value="Cr">Cr (Credit)</option>
-                </select>
-              </div>
-              <div className="bm-f-grp">
+            <div className="bm-sec-body">
+              <div className="bm-f-grp" style={{ marginBottom: 10 }}>
                 <label className="bm-f-lbl"><span>Category / Segment</span><span className="bm-ar">التصنيف</span></label>
                 <input
                   type="text"
@@ -745,66 +804,59 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
                   onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}
                 />
               </div>
+
+              {isParty && (
+                <div className="bm-cur-box">
+                  <div className="bm-f-grp">
+                    <label className="bm-f-lbl"><span>Default Currency</span><span className="bm-ar">العملة</span></label>
+                    <select className="bm-u-sel bm-cur-sel" value={form.currency} onChange={(e) => setForm((f) => ({ ...f, currency: e.target.value }))}>
+                      <option value="SAR">SAR · Saudi Riyal</option>
+                      <option value="USD">USD · US Dollar</option>
+                      <option value="EUR">EUR · Euro</option>
+                    </select>
+                  </div>
+                  {isSupplier && form.currency !== 'SAR' && (
+                    <div className="bm-cur-note">
+                      Not SAR, so every PO for this supplier becomes an import document — dual pricing, FX rate, no VAT.
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {isSupplier && (
+                <div className="bm-f-grid-2" style={{ marginTop: 10 }}>
+                  <div className="bm-f-grp">
+                    <label className="bm-f-lbl"><span>Supplier Status</span><span className="bm-ar">حالة المورد</span></label>
+                    <select className="bm-u-sel" style={{ fontWeight: 700 }} value={form.supplierStatus} onChange={(e) => setForm((f) => ({ ...f, supplierStatus: e.target.value }))}>
+                      <option value="Approved">Approved</option>
+                      <option value="On Hold">On Hold</option>
+                      <option value="Blocked">Blocked</option>
+                    </select>
+                  </div>
+                  <div className="bm-f-grp">
+                    <label className="bm-f-lbl"><span>Status Reason</span><span className="bm-ar">السبب</span></label>
+                    <input type="text" className="bm-u-in" placeholder="Required if not Approved" value={form.statusReason} onChange={(e) => setForm((f) => ({ ...f, statusReason: e.target.value }))} />
+                  </div>
+                </div>
+              )}
+
+              <div className="bm-tgl-row" style={{ marginTop: 10 }}>
+                <span>Active Ledger</span>
+                <label className="bm-sw">
+                  <input type="checkbox" checked={form.active} onChange={(e) => setForm((f) => ({ ...f, active: e.target.checked }))} />
+                  <span className="bm-sl"></span>
+                </label>
+              </div>
             </div>
           </div>
         </div>
+      )}
 
+      {activeTab === 'identity' && (
         <div className="bm-sec-box">
           <div className="bm-sec-head">
-            <span>TallyPrime &amp; KSA VAT Controls</span>
-            <span className="bm-ar">خيارات الضريبة والحساب</span>
-          </div>
-          <div className="bm-sec-body">
-            <div className="bm-f-grid-2" style={{ marginBottom: 6 }}>
-              <div className="bm-f-grp">
-                <label className="bm-f-lbl"><span>VAT / Tax Classification</span><span className="bm-ar">التصنيف الضريبي</span></label>
-                <select className="bm-u-sel" value={form.taxClass} onChange={(e) => setForm((f) => ({ ...f, taxClass: e.target.value }))}>
-                  <option value="Not Applicable">Not Applicable</option>
-                  <option value="VAT Output 15% (Sales)">VAT Output 15% (Sales)</option>
-                  <option value="VAT Input 15% (Purchases)">VAT Input 15% (Purchases)</option>
-                  <option value="Zero-Rated Supply (0%)">Zero-Rated Supply (0%)</option>
-                  <option value="Exempt Supply">Exempt Supply</option>
-                  <option value="RCM Import VAT">RCM Import VAT</option>
-                </select>
-              </div>
-              <div className="bm-f-grp">
-                <label className="bm-f-lbl"><span>Default VAT %</span><span className="bm-ar">الضريبة</span></label>
-                <select className="bm-u-sel" value={form.vatRate} onChange={(e) => setForm((f) => ({ ...f, vatRate: parseFloat(e.target.value) || 0 }))}>
-                  <option value={15}>15% (KSA Standard)</option>
-                  <option value={0}>0%</option>
-                </select>
-              </div>
-            </div>
-            <div className="bm-tgl-row">
-              <span>Maintain Balances Bill-by-Bill</span>
-              <label className="bm-sw">
-                <input type="checkbox" checked={form.billByBill} onChange={(e) => setForm((f) => ({ ...f, billByBill: e.target.checked }))} />
-                <span className="bm-sl"></span>
-              </label>
-            </div>
-            <div className="bm-tgl-row">
-              <span>Cost Centers Applicable</span>
-              <label className="bm-sw">
-                <input type="checkbox" checked={form.trackCostCenter} onChange={(e) => setForm((f) => ({ ...f, trackCostCenter: e.target.checked }))} />
-                <span className="bm-sl"></span>
-              </label>
-            </div>
-            <div className="bm-tgl-row">
-              <span>Active Ledger</span>
-              <label className="bm-sw">
-                <input type="checkbox" checked={form.active} onChange={(e) => setForm((f) => ({ ...f, active: e.target.checked }))} />
-                <span className="bm-sl"></span>
-              </label>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {isParty && (
-        <div className="bm-sec-box">
-          <div className="bm-sec-head">
-            <span>{selectedGroup?.nameEn === 'Sundry Debtors' ? 'Sundry Debtors (Customer)' : 'Sundry Creditors (Supplier)'} · Full Tax, Credit &amp; Banking Details</span>
-            <span className="bm-ar">بيانات العميل / المورد التفصيلية</span>
+            <span>Tax Registration &amp; Compliance</span>
+            <span className="bm-ar">التسجيل الضريبي والامتثال</span>
           </div>
           <div className="bm-sec-body">
             <div className="bm-f-grid-4" style={{ marginBottom: 8 }}>
@@ -822,201 +874,243 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
               </div>
               <div className="bm-f-grp">
                 <label className="bm-f-lbl"><span>SPL Short Address</span><span className="bm-ar">العنوان المختصر</span></label>
-                <input type="text" className="bm-u-in" maxLength={8} placeholder="e.g. YNBM2210" value={form.spl} onChange={(e) => setForm((f) => ({ ...f, spl: e.target.value }))} />
+                <input type="text" className="bm-u-in" maxLength={8} placeholder="e.g. YNBM2210" value={form.spl} onChange={(e) => setForm((f) => ({ ...f, spl: e.target.value.toUpperCase() }))} />
               </div>
+            </div>
 
-              <div className="bm-f-grp">
-                <label className="bm-f-lbl"><span>Payment Terms</span><span className="bm-ar">شروط الدفع</span></label>
-                <select className="bm-u-sel" value={form.paymentTerms} onChange={(e) => setForm((f) => ({ ...f, paymentTerms: e.target.value }))}>
-                  <option value="Cash / Immediate">Cash / Immediate</option>
-                  <option value="Net 15 Days">Net 15 Days</option>
-                  <option value="Net 30 Days">Net 30 Days</option>
-                  <option value="Net 45 Days">Net 45 Days</option>
-                  <option value="Net 60 Days">Net 60 Days</option>
-                  <option value="LC / TT Import">LC / TT Import</option>
-                </select>
+            {isSupplier && (
+              <div className="bm-f-grid-4">
+                <div className="bm-f-grp">
+                  <label className="bm-f-lbl"><span>CR Expiry</span><span className="bm-ar">انتهاء السجل</span></label>
+                  <input type="date" className="bm-u-in" value={form.crExpiry} onChange={(e) => setForm((f) => ({ ...f, crExpiry: e.target.value }))} />
+                </div>
+                <div className="bm-f-grp">
+                  <label className="bm-f-lbl"><span>VAT Cert. Expiry</span><span className="bm-ar">انتهاء الشهادة</span></label>
+                  <input type="date" className="bm-u-in" value={form.vatCertExpiry} onChange={(e) => setForm((f) => ({ ...f, vatCertExpiry: e.target.value }))} />
+                </div>
+                <div className="bm-f-grp bm-span-2">
+                  <label className="bm-f-lbl"><span>Internal Notes</span><span className="bm-ar">ملاحظات داخلية</span></label>
+                  <input type="text" className="bm-u-in" placeholder="Not shown on documents" value={form.supplierNotes} onChange={(e) => setForm((f) => ({ ...f, supplierNotes: e.target.value }))} />
+                </div>
               </div>
-              <div className="bm-f-grp">
-                <label className="bm-f-lbl"><span>Credit Limit (SAR)</span><span className="bm-ar">الحد الائتماني</span></label>
-                <input type="number" className="bm-u-in bm-num" step="0.01" value={form.creditLimit} onChange={(e) => setForm((f) => ({ ...f, creditLimit: parseFloat(e.target.value) || 0 }))} />
-              </div>
-              <div className="bm-f-grp">
-                <label className="bm-f-lbl"><span>Credit Days</span><span className="bm-ar">أيام الائتمان</span></label>
-                <input type="number" className="bm-u-in bm-num" value={form.creditDays} onChange={(e) => setForm((f) => ({ ...f, creditDays: parseInt(e.target.value, 10) || 0 }))} />
-              </div>
-              <div className="bm-f-grp">
-                <label className="bm-f-lbl"><span>Default Currency</span><span className="bm-ar">العملة</span></label>
-                <select className="bm-u-sel" style={{ fontWeight: 700, color: 'var(--bm-primary)' }} value={form.currency} onChange={(e) => setForm((f) => ({ ...f, currency: e.target.value }))}>
-                  <option value="SAR">SAR · Saudi Riyal</option>
-                  <option value="USD">USD · US Dollar</option>
-                  <option value="EUR">EUR · Euro</option>
-                </select>
+            )}
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'credit' && (
+        <>
+          <div className="bm-sec-box">
+            <div className="bm-sec-head">
+              <span>Credit &amp; Payment</span>
+              <span className="bm-ar">الائتمان والدفع</span>
+            </div>
+            <div className="bm-sec-body">
+              <div className="bm-f-grid-3">
+                <div className="bm-f-grp">
+                  <label className="bm-f-lbl"><span>Payment Terms</span><span className="bm-ar">شروط الدفع</span></label>
+                  <select className="bm-u-sel" value={form.paymentTerms} onChange={(e) => setForm((f) => ({ ...f, paymentTerms: e.target.value }))}>
+                    <option value="Cash / Immediate">Cash / Immediate</option>
+                    <option value="Net 15 Days">Net 15 Days</option>
+                    <option value="Net 30 Days">Net 30 Days</option>
+                    <option value="Net 45 Days">Net 45 Days</option>
+                    <option value="Net 60 Days">Net 60 Days</option>
+                    <option value="LC / TT Import">LC / TT Import</option>
+                  </select>
+                </div>
+                <div className="bm-f-grp">
+                  <label className="bm-f-lbl"><span>Credit Limit ({form.currency})</span><span className="bm-ar">الحد الائتماني</span></label>
+                  <input type="number" className="bm-u-in bm-num" step="0.01" value={form.creditLimit} onChange={(e) => setForm((f) => ({ ...f, creditLimit: parseFloat(e.target.value) || 0 }))} />
+                </div>
+                <div className="bm-f-grp">
+                  <label className="bm-f-lbl"><span>Credit Days</span><span className="bm-ar">أيام الائتمان</span></label>
+                  <input type="number" className="bm-u-in bm-num" value={form.creditDays} onChange={(e) => setForm((f) => ({ ...f, creditDays: parseInt(e.target.value, 10) || 0 }))} />
+                </div>
               </div>
             </div>
           </div>
-        </div>
+
+          <div className="bm-sec-box">
+            <div className="bm-sec-head">
+              <span>Beneficiary Bank Account</span>
+              <span className="bm-ar">بيانات الحساب البنكي</span>
+            </div>
+            <div className="bm-sec-body">
+              <div className="bm-f-grid-4" style={{ marginBottom: 8 }}>
+                <div className="bm-f-grp bm-span-2">
+                  <label className="bm-f-lbl"><span>Bank Name</span><span className="bm-ar">اسم البنك</span></label>
+                  <input type="text" className="bm-u-in" placeholder="e.g. KBC Bank NV" value={form.bankName} onChange={(e) => setForm((f) => ({ ...f, bankName: e.target.value }))} />
+                </div>
+                <div className="bm-f-grp">
+                  <label className="bm-f-lbl"><span>Account Owner</span><span className="bm-ar">صاحب الحساب</span></label>
+                  <input type="text" className="bm-u-in" placeholder="Beneficiary name" value={form.accountOwner} onChange={(e) => setForm((f) => ({ ...f, accountOwner: e.target.value }))} />
+                </div>
+                {isSupplier && (
+                  <div className="bm-f-grp">
+                    <label className="bm-f-lbl"><span>SWIFT / BIC</span><span className="bm-ar">سويفت</span></label>
+                    <input type="text" className="bm-u-in" maxLength={11} placeholder="e.g. KREDBEBB" style={{ textTransform: 'uppercase' }} value={form.swiftBic} onChange={(e) => setForm((f) => ({ ...f, swiftBic: e.target.value }))} />
+                  </div>
+                )}
+                <div className={`bm-f-grp${isSupplier ? '' : ' bm-span-2'}`}>
+                  <label className="bm-f-lbl"><span>IBAN</span><span className="bm-ar">الآيبان</span></label>
+                  <input type="text" className="bm-u-in" placeholder="SA.. / BE.." value={form.iban} onChange={(e) => setForm((f) => ({ ...f, iban: e.target.value }))} />
+                </div>
+              </div>
+
+              {isSupplier && (
+                <div className="bm-f-grid-2">
+                  <div className="bm-f-grp">
+                    <label className="bm-f-lbl"><span>Bank Address</span><span className="bm-ar">عنوان البنك</span></label>
+                    <input type="text" className="bm-u-in" placeholder="Street, city, country" value={form.bankAddress} onChange={(e) => setForm((f) => ({ ...f, bankAddress: e.target.value }))} />
+                  </div>
+                  <div className="bm-f-grp">
+                    <label className="bm-f-lbl"><span>Beneficiary Address</span><span className="bm-ar">عنوان المستفيد</span></label>
+                    <input type="text" className="bm-u-in" placeholder="Street, city, country" value={form.beneficiaryAddress} onChange={(e) => setForm((f) => ({ ...f, beneficiaryAddress: e.target.value }))} />
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </>
       )}
 
-      {isSupplier && (
-        <div className="bm-sec-box">
-          <div className="bm-sec-head">
-            <span>Supplier · Trade, Shipping, Compliance &amp; Status</span>
-            <span className="bm-ar">بيانات المورد التجارية والشحن</span>
-          </div>
-          <div className="bm-sec-body">
-            <div className="bm-f-grid-4" style={{ marginBottom: 8 }}>
-              <div className="bm-f-grp">
-                <label className="bm-f-lbl"><span>Country</span><span className="bm-ar">الدولة</span></label>
-                <input type="text" className="bm-u-in" placeholder="e.g. Belgium" value={form.country} onChange={(e) => setForm((f) => ({ ...f, country: e.target.value }))} />
-              </div>
-              <div className="bm-f-grp">
-                <label className="bm-f-lbl"><span>Incoterms</span><span className="bm-ar">شروط التسليم</span></label>
-                <select className="bm-u-sel" value={form.incoterms} onChange={(e) => setForm((f) => ({ ...f, incoterms: e.target.value }))}>
-                  <option value="">— Not set —</option>
-                  <option value="EXW">EXW · Ex Works</option>
-                  <option value="FOB">FOB · Free On Board</option>
-                  <option value="CFR">CFR · Cost &amp; Freight</option>
-                  <option value="CIF">CIF · Cost, Insurance &amp; Freight</option>
-                  <option value="DAP">DAP · Delivered At Place</option>
-                  <option value="DDP">DDP · Delivered Duty Paid</option>
-                </select>
-              </div>
-              <div className="bm-f-grp">
-                <label className="bm-f-lbl"><span>Shipping Mode</span><span className="bm-ar">طريقة الشحن</span></label>
-                <select className="bm-u-sel" value={form.shippingMode} onChange={(e) => setForm((f) => ({ ...f, shippingMode: e.target.value }))}>
-                  <option value="">— Not set —</option>
-                  <option value="Sea">Sea</option>
-                  <option value="Air">Air</option>
-                  <option value="Land">Land</option>
-                  <option value="Courier">Courier</option>
-                </select>
-              </div>
-              <div className="bm-f-grp">
-                <label className="bm-f-lbl"><span>Lead Time (Days)</span><span className="bm-ar">مدة التوريد</span></label>
-                <input type="number" className="bm-u-in bm-num" value={form.leadTimeDays || ''} placeholder="0" onChange={(e) => setForm((f) => ({ ...f, leadTimeDays: parseInt(e.target.value, 10) || 0 }))} />
-              </div>
-
-              <div className="bm-f-grp">
-                <label className="bm-f-lbl"><span>Port of Loading</span><span className="bm-ar">ميناء الشحن</span></label>
-                <input type="text" className="bm-u-in" placeholder="e.g. Antwerp" value={form.portOfLoading} onChange={(e) => setForm((f) => ({ ...f, portOfLoading: e.target.value }))} />
-              </div>
-              <div className="bm-f-grp">
-                <label className="bm-f-lbl"><span>Port of Discharge</span><span className="bm-ar">ميناء الوصول</span></label>
-                <input type="text" className="bm-u-in" placeholder="e.g. Jeddah Islamic Port" value={form.portOfDischarge} onChange={(e) => setForm((f) => ({ ...f, portOfDischarge: e.target.value }))} />
-              </div>
-              <div className="bm-f-grp">
-                <label className="bm-f-lbl"><span>Clearing Agent</span><span className="bm-ar">المخلص الجمركي</span></label>
-                <input type="text" className="bm-u-in" value={form.clearingAgent} onChange={(e) => setForm((f) => ({ ...f, clearingAgent: e.target.value }))} />
-              </div>
-              <div className="bm-f-grp">
-                <label className="bm-f-lbl"><span>SWIFT / BIC</span><span className="bm-ar">سويفت</span></label>
-                <input type="text" className="bm-u-in" maxLength={11} placeholder="e.g. BNPAFRPP" style={{ textTransform: 'uppercase' }} value={form.swiftBic} onChange={(e) => setForm((f) => ({ ...f, swiftBic: e.target.value }))} />
-              </div>
-
-              <div className="bm-f-grp" style={{ gridColumn: 'span 2' }}>
-                <label className="bm-f-lbl"><span>Bank Address</span><span className="bm-ar">عنوان البنك</span></label>
-                <input type="text" className="bm-u-in" value={form.bankAddress} onChange={(e) => setForm((f) => ({ ...f, bankAddress: e.target.value }))} />
-              </div>
-              <div className="bm-f-grp" style={{ gridColumn: 'span 2' }}>
-                <label className="bm-f-lbl"><span>Beneficiary Address</span><span className="bm-ar">عنوان المستفيد</span></label>
-                <input type="text" className="bm-u-in" value={form.beneficiaryAddress} onChange={(e) => setForm((f) => ({ ...f, beneficiaryAddress: e.target.value }))} />
-              </div>
-
-              <div className="bm-f-grp">
-                <label className="bm-f-lbl"><span>CR Expiry</span><span className="bm-ar">انتهاء السجل</span></label>
-                <input type="date" className="bm-u-in" value={form.crExpiry} onChange={(e) => setForm((f) => ({ ...f, crExpiry: e.target.value }))} />
-              </div>
-              <div className="bm-f-grp">
-                <label className="bm-f-lbl"><span>VAT Cert. Expiry</span><span className="bm-ar">انتهاء الشهادة</span></label>
-                <input type="date" className="bm-u-in" value={form.vatCertExpiry} onChange={(e) => setForm((f) => ({ ...f, vatCertExpiry: e.target.value }))} />
-              </div>
-              <div className="bm-f-grp">
-                <label className="bm-f-lbl"><span>Supplier Status</span><span className="bm-ar">حالة المورد</span></label>
-                <select className="bm-u-sel" style={{ fontWeight: 700 }} value={form.supplierStatus} onChange={(e) => setForm((f) => ({ ...f, supplierStatus: e.target.value }))}>
-                  <option value="Approved">Approved</option>
-                  <option value="On Hold">On Hold</option>
-                  <option value="Blocked">Blocked</option>
-                </select>
-              </div>
-              <div className="bm-f-grp">
-                <label className="bm-f-lbl"><span>Status Reason</span><span className="bm-ar">السبب</span></label>
-                <input type="text" className="bm-u-in" placeholder="Required if not Approved" value={form.statusReason} onChange={(e) => setForm((f) => ({ ...f, statusReason: e.target.value }))} />
-              </div>
-
-              <div className="bm-f-grp">
-                <label className="bm-f-lbl"><span>Default Purchase Ledger</span><span className="bm-ar">حساب المشتريات</span></label>
-                <input type="text" className="bm-u-in" value={form.defaultPurchaseLedger} onChange={(e) => setForm((f) => ({ ...f, defaultPurchaseLedger: e.target.value }))} />
-              </div>
-              <div className="bm-f-grp">
-                <label className="bm-f-lbl"><span>Default Cost Centre</span><span className="bm-ar">مركز التكلفة</span></label>
-                <input type="text" className="bm-u-in" value={form.defaultCostCenter} onChange={(e) => setForm((f) => ({ ...f, defaultCostCenter: e.target.value }))} />
-              </div>
-              <div className="bm-f-grp" style={{ gridColumn: 'span 2' }}>
-                <label className="bm-f-lbl"><span>Internal Notes</span><span className="bm-ar">ملاحظات داخلية</span></label>
-                <input type="text" className="bm-u-in" value={form.supplierNotes} onChange={(e) => setForm((f) => ({ ...f, supplierNotes: e.target.value }))} />
+      {activeTab === 'trade' && (
+        <>
+          <div className="bm-sec-box">
+            <div className="bm-sec-head">
+              <span>Trade Terms</span>
+              <span className="bm-ar">الشروط التجارية</span>
+            </div>
+            <div className="bm-sec-body">
+              <div className="bm-f-grid-4">
+                <div className="bm-f-grp">
+                  <label className="bm-f-lbl"><span>Country</span><span className="bm-ar">الدولة</span></label>
+                  <input type="text" className="bm-u-in" placeholder="e.g. Belgium" value={form.country} onChange={(e) => setForm((f) => ({ ...f, country: e.target.value }))} />
+                </div>
+                <div className="bm-f-grp">
+                  <label className="bm-f-lbl"><span>Incoterms</span><span className="bm-ar">شروط التسليم</span></label>
+                  <select className="bm-u-sel" value={form.incoterms} onChange={(e) => setForm((f) => ({ ...f, incoterms: e.target.value }))}>
+                    <option value="">— Not set —</option>
+                    <option value="EXW">EXW · Ex Works</option>
+                    <option value="FOB">FOB · Free On Board</option>
+                    <option value="CFR">CFR · Cost &amp; Freight</option>
+                    <option value="CIF">CIF · Cost, Insurance &amp; Freight</option>
+                    <option value="DAP">DAP · Delivered At Place</option>
+                    <option value="DDP">DDP · Delivered Duty Paid</option>
+                  </select>
+                </div>
+                <div className="bm-f-grp">
+                  <label className="bm-f-lbl"><span>Shipping Mode</span><span className="bm-ar">طريقة الشحن</span></label>
+                  <select className="bm-u-sel" value={form.shippingMode} onChange={(e) => setForm((f) => ({ ...f, shippingMode: e.target.value }))}>
+                    <option value="">— Not set —</option>
+                    <option value="Sea">Sea</option>
+                    <option value="Air">Air</option>
+                    <option value="Land">Land</option>
+                    <option value="Courier">Courier</option>
+                  </select>
+                </div>
+                <div className="bm-f-grp">
+                  <label className="bm-f-lbl"><span>Lead Time (Days)</span><span className="bm-ar">مدة التوريد</span></label>
+                  <input type="number" className="bm-u-in bm-num" value={form.leadTimeDays || ''} placeholder="0" onChange={(e) => setForm((f) => ({ ...f, leadTimeDays: parseInt(e.target.value, 10) || 0 }))} />
+                </div>
               </div>
             </div>
           </div>
-        </div>
+
+          <div className="bm-sec-box">
+            <div className="bm-sec-head">
+              <span>Routing, Clearance &amp; Posting Defaults</span>
+              <span className="bm-ar">الشحن والتخليص</span>
+            </div>
+            <div className="bm-sec-body">
+              <div className="bm-f-grid-3" style={{ marginBottom: 8 }}>
+                <div className="bm-f-grp">
+                  <label className="bm-f-lbl"><span>Port of Loading</span><span className="bm-ar">ميناء الشحن</span></label>
+                  <input type="text" className="bm-u-in" placeholder="e.g. Antwerp" value={form.portOfLoading} onChange={(e) => setForm((f) => ({ ...f, portOfLoading: e.target.value }))} />
+                </div>
+                <div className="bm-f-grp">
+                  <label className="bm-f-lbl"><span>Port of Discharge</span><span className="bm-ar">ميناء الوصول</span></label>
+                  <input type="text" className="bm-u-in" placeholder="e.g. Jeddah Islamic Port" value={form.portOfDischarge} onChange={(e) => setForm((f) => ({ ...f, portOfDischarge: e.target.value }))} />
+                </div>
+                <div className="bm-f-grp">
+                  <label className="bm-f-lbl"><span>Clearing Agent</span><span className="bm-ar">المخلص الجمركي</span></label>
+                  <input type="text" className="bm-u-in" placeholder="Customs broker" value={form.clearingAgent} onChange={(e) => setForm((f) => ({ ...f, clearingAgent: e.target.value }))} />
+                </div>
+              </div>
+              <div className="bm-f-grid-2">
+                <div className="bm-f-grp">
+                  <label className="bm-f-lbl"><span>Default Purchase Ledger</span><span className="bm-ar">حساب المشتريات</span></label>
+                  <input type="text" className="bm-u-in" placeholder="Select ledger" value={form.defaultPurchaseLedger} onChange={(e) => setForm((f) => ({ ...f, defaultPurchaseLedger: e.target.value }))} />
+                </div>
+                <div className="bm-f-grp">
+                  <label className="bm-f-lbl"><span>Default Cost Centre</span><span className="bm-ar">مركز التكلفة</span></label>
+                  <input type="text" className="bm-u-in" placeholder="Select cost centre" value={form.defaultCostCenter} onChange={(e) => setForm((f) => ({ ...f, defaultCostCenter: e.target.value }))} />
+                </div>
+              </div>
+            </div>
+          </div>
+        </>
       )}
 
-      {isParty && (
-      <div className="bm-sec-box">
-        <div className="bm-sec-head">
-          <span>Multiple Addresses &amp; Contacts (Head Office · Factory · Site · Project · Delivery)</span>
-          <button type="button" className="bm-btn bm-primary bm-xs" onClick={addAddressRow}>+ Add Address / Site</button>
-        </div>
-        <div style={{ overflowX: 'auto' }}>
-          <table className="bm-l-table">
-            <thead>
-              <tr>
-                <th style={{ width: '13%' }}>Location Type</th>
-                <th style={{ width: '17%' }}>Site / Project Name</th>
-                <th style={{ width: '24%' }}>Street / Building / SPL</th>
-                <th style={{ width: '11%' }}>City</th>
-                <th style={{ width: '16%' }}>Contact Person &amp; Phone</th>
-                <th style={{ width: '12%' }}>Email</th>
-                <th style={{ width: '4%', textAlign: 'center' }}>Def</th>
-                <th style={{ width: '3%' }}></th>
-              </tr>
-            </thead>
-            <tbody>
-              {form.addresses.map((a, i) => (
-                <tr key={a.id || `new-${i}`}>
-                  <td>
-                    <select className="bm-u-sel" style={{ fontWeight: 600 }} value={a.type} onChange={(e) => updateAddress(i, { type: e.target.value })}>
-                      <option value="Head Office">Head Office</option>
-                      <option value="Factory">Factory</option>
-                      <option value="Site">Site</option>
-                      <option value="Project">Project</option>
-                      <option value="Project / Site">Project / Site</option>
-                      <option value="Delivery">Delivery</option>
-                    </select>
-                  </td>
-                  <td><input type="text" className="bm-u-in" placeholder="e.g. Yanbu Plant / Site A" value={a.siteName} onChange={(e) => updateAddress(i, { siteName: e.target.value })} /></td>
-                  <td><input type="text" className="bm-u-in" placeholder="Street, Bldg, SPL..." value={a.street} onChange={(e) => updateAddress(i, { street: e.target.value })} /></td>
-                  <td><input type="text" className="bm-u-in" placeholder="City" value={a.city} onChange={(e) => updateAddress(i, { city: e.target.value })} /></td>
-                  <td><input type="text" className="bm-u-in" placeholder="Name · +966..." value={a.contact} onChange={(e) => updateAddress(i, { contact: e.target.value })} /></td>
-                  <td><input type="text" className="bm-u-in" placeholder="email@domain.com" value={a.email} onChange={(e) => updateAddress(i, { email: e.target.value })} /></td>
-                  <td style={{ textAlign: 'center' }}>
-                    <input type="radio" name="defAddrRadio" checked={a.isDefault} onChange={() => setDefaultAddress(i)} />
-                  </td>
-                  <td style={{ textAlign: 'center' }}>
-                    <button
-                      type="button"
-                      onClick={() => removeAddressRow(i)}
-                      style={{ border: 'none', background: 'none', color: 'var(--bm-danger)', cursor: 'pointer' }}
-                    >
-                      ✕
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      {activeTab === 'addresses' && (
+            <div className="bm-sec-box">
+              <div className="bm-sec-head">
+                <span>Multiple Addresses &amp; Contacts (Head Office · Factory · Site · Project · Delivery)</span>
+                <button type="button" className="bm-btn bm-primary bm-xs" onClick={addAddressRow}>+ Add Address / Site</button>
+              </div>
+              <div style={{ overflowX: 'auto' }}>
+                <table className="bm-l-table">
+                  <thead>
+                    <tr>
+                      <th style={{ width: '13%' }}>Location Type</th>
+                      <th style={{ width: '17%' }}>Site / Project Name</th>
+                      <th style={{ width: '24%' }}>Street / Building / SPL</th>
+                      <th style={{ width: '11%' }}>City</th>
+                      <th style={{ width: '16%' }}>Contact Person &amp; Phone</th>
+                      <th style={{ width: '12%' }}>Email</th>
+                      <th style={{ width: '4%', textAlign: 'center' }}>Def</th>
+                      <th style={{ width: '3%' }}></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {form.addresses.map((a, i) => (
+                      <tr key={a.id || `new-${i}`}>
+                        <td>
+                          <select className="bm-u-sel" style={{ fontWeight: 600 }} value={a.type} onChange={(e) => updateAddress(i, { type: e.target.value })}>
+                            <option value="Head Office">Head Office</option>
+                            <option value="Factory">Factory</option>
+                            <option value="Site">Site</option>
+                            <option value="Project">Project</option>
+                            <option value="Project / Site">Project / Site</option>
+                            <option value="Delivery">Delivery</option>
+                          </select>
+                        </td>
+                        <td><input type="text" className="bm-u-in" placeholder="e.g. Yanbu Plant / Site A" value={a.siteName} onChange={(e) => updateAddress(i, { siteName: e.target.value })} /></td>
+                        <td><input type="text" className="bm-u-in" placeholder="Street, Bldg, SPL..." value={a.street} onChange={(e) => updateAddress(i, { street: e.target.value })} /></td>
+                        <td><input type="text" className="bm-u-in" placeholder="City" value={a.city} onChange={(e) => updateAddress(i, { city: e.target.value })} /></td>
+                        <td><input type="text" className="bm-u-in" placeholder="Name · +966..." value={a.contact} onChange={(e) => updateAddress(i, { contact: e.target.value })} /></td>
+                        <td><input type="text" className="bm-u-in" placeholder="email@domain.com" value={a.email} onChange={(e) => updateAddress(i, { email: e.target.value })} /></td>
+                        <td style={{ textAlign: 'center' }}>
+                          <input type="radio" name="defAddrRadio" checked={a.isDefault} onChange={() => setDefaultAddress(i)} />
+                        </td>
+                        <td style={{ textAlign: 'center' }}>
+                          <button
+                            type="button"
+                            onClick={() => removeAddressRow(i)}
+                            style={{ border: 'none', background: 'none', color: 'var(--bm-danger)', cursor: 'pointer' }}
+                          >
+                            ✕
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+      
       )}
+
             </div>
             <div className="bm-modal-foot">
               <span className={`bm-pill-status${badge.saved ? ' bm-saved' : ''}`}>{badge.text}</span>
