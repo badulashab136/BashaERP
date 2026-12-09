@@ -9,10 +9,13 @@ interface Supplier {
   code: string;
   nameEn: string;
   balance: number;
-  // From ledgers.currency. Anything other than SAR makes this an import
-  // supplier: the PO is priced in that currency and carries no VAT (import
-  // VAT is paid at customs on the clearance, not on the supplier's invoice).
+  // From ledgers.currency. Decides dual pricing and the FX rate.
   currency: string;
+  // From ledgers.supplier_type ('Local' | 'Import'). An import supplier's
+  // PO carries no VAT — import VAT is paid at customs on the clearance,
+  // not on the supplier's invoice. Null on rows saved before that column
+  // existed, so it falls back to the currency.
+  supplierType: string;
 }
 
 interface StockItem {
@@ -63,9 +66,9 @@ export interface PurchasingPageProps {
    MOCK DATA (Replace with Supabase fetches)
    ========================================= */
 const SUPPLIERS: Supplier[] = [
-  { id: 'SUP-001', code: 'SUP-001', nameEn: 'Trade Creditors Control', balance: 12450.00, currency: 'SAR' },
-  { id: 'SUP-002', code: 'SUP-002', nameEn: 'Riyadh Packaging Co.', balance: 0, currency: 'SAR' },
-  { id: 'SUP-003', code: 'SUP-003', nameEn: 'Eastern Logistics Hub', balance: 8540.50, currency: 'USD' },
+  { id: 'SUP-001', code: 'SUP-001', nameEn: 'Trade Creditors Control', balance: 12450.00, currency: 'SAR', supplierType: 'Local' },
+  { id: 'SUP-002', code: 'SUP-002', nameEn: 'Riyadh Packaging Co.', balance: 0, currency: 'SAR', supplierType: 'Local' },
+  { id: 'SUP-003', code: 'SUP-003', nameEn: 'Eastern Logistics Hub', balance: 8540.50, currency: 'USD', supplierType: 'Import' },
 ];
 
 const USERS: DropdownOption[] = [
@@ -434,7 +437,7 @@ function NewSupplierModal({ initialName, onCancel, onSave }: NewSupplierModalPro
             style={!canSave ? { opacity: .5, cursor: 'not-allowed' } : undefined}
             onClick={() => {
               if (!canSave) return;
-              onSave({ id: code.trim(), code: code.trim(), nameEn: nameEn.trim(), balance: 0, currency: 'SAR' });
+              onSave({ id: code.trim(), code: code.trim(), nameEn: nameEn.trim(), balance: 0, currency: 'SAR', supplierType: 'Local' });
             }}
           >
             Add Supplier
@@ -462,6 +465,9 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
   // order that was already placed.
   const [docCurrency, setDocCurrency] = useState('SAR');
   const [fxRate, setFxRate] = useState(3.75);
+  // Whether this document's supplier is an import supplier. Drives VAT;
+  // the currency drives dual pricing.
+  const [docImport, setDocImport] = useState(false);
 
   // --- Persistence state ---
   // docId is null until the PO is saved once; after that, Save/Approve update
@@ -514,9 +520,10 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
   const [supplierUnlocked, setSupplierUnlocked] = useState(false);
   // In a GIT the supplier locks once Order No(s) are picked; the pencil clears them.
   const isGit = docType === 'goods_in_transit';
-  // Import = the supplier is not billed in SAR. No VAT is shown or charged on
-  // the document; VAT is settled at customs instead.
-  const isImport = docCurrency !== 'SAR';
+  // Import = the supplier is marked Import in the ledger master. No VAT is
+  // shown or charged; it is settled at customs instead. Dual pricing shows
+  // whenever the currency is not SAR, which is usually the same suppliers.
+  const isImport = docImport || docCurrency !== 'SAR';
   const selectedPoIds = useMemo(() => Array.from(new Set(lines.map((l) => l.poId).filter(Boolean) as string[])), [lines]);
   const selectedPoNumbers = useMemo(() => Array.from(new Set(lines.map((l) => l.poNumber).filter(Boolean) as string[])), [lines]);
   const supplierLocked = Boolean(supplierId) && (isGit ? lines.length > 0 && !supplierUnlocked : !supplierUnlocked);
@@ -547,7 +554,7 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
     (async () => {
       const [companyRes, ledgerRes, itemRes, godownRes, branchRes, countRes, gitCountRes] = await Promise.all([
         supabase!.from('companies').select('prefix_po').eq('id', companyId).single(),
-        supabase!.from('ledgers').select('id, code, name_en, opening_balance, currency, account_groups(name_en)').eq('company_id', companyId),
+        supabase!.from('ledgers').select('id, code, name_en, opening_balance, currency, supplier_type, account_groups(name_en)').eq('company_id', companyId),
         supabase!.from('stock_items').select('id, code, name_en, unit, price, stock_item_godowns(name, qty)').eq('company_id', companyId),
         supabase!.from('stock_item_godowns').select('name, stock_items!inner(company_id)').eq('stock_items.company_id', companyId),
         supabase!.from('branches').select('branch_code, name_en, linked_godown').eq('company_id', companyId),
@@ -559,12 +566,12 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
       if (!companyRes.error && companyRes.data?.prefix_po) setPoPrefix(`${companyRes.data.prefix_po}-`);
 
       if (!ledgerRes.error && ledgerRes.data) {
-        type LedgerRow = { id: string; code: string; name_en: string; opening_balance: number; currency: string | null; account_groups: { name_en: string } | { name_en: string }[] | null };
+        type LedgerRow = { id: string; code: string; name_en: string; opening_balance: number; currency: string | null; supplier_type: string | null; account_groups: { name_en: string } | { name_en: string }[] | null };
         const rows = ledgerRes.data as unknown as LedgerRow[];
         const toGroupName = (g: LedgerRow['account_groups']) => (Array.isArray(g) ? g[0]?.name_en : g?.name_en);
         const supplierRows = rows.filter((r) => toGroupName(r.account_groups) === 'Sundry Creditors');
         if (supplierRows.length) {
-          setSuppliers(supplierRows.map((r) => ({ id: r.id, code: r.code, nameEn: r.name_en, balance: Number(r.opening_balance) || 0, currency: r.currency || 'SAR' })));
+          setSuppliers(supplierRows.map((r) => ({ id: r.id, code: r.code, nameEn: r.name_en, balance: Number(r.opening_balance) || 0, currency: r.currency || 'SAR', supplierType: r.supplier_type || ((r.currency && r.currency !== 'SAR') ? 'Import' : 'Local') })));
         }
       }
 
@@ -815,9 +822,12 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
   const handleSupplierChange = (newSupplierId: string) => {
     setSupplierId(newSupplierId);
     // The supplier's own currency decides whether this is an import document.
-    const cur = suppliers.find((s) => s.id === newSupplierId)?.currency || 'SAR';
+    const sup = suppliers.find((s) => s.id === newSupplierId);
+    const cur = sup?.currency || 'SAR';
+    const imp = sup?.supplierType === 'Import';
     setDocCurrency(cur);
-    setOrderMode(cur === 'SAR' ? 'Local Supplier (SAR + VAT)' : `Import Supplier (${cur} → SAR FX)`);
+    setDocImport(imp);
+    setOrderMode(imp || cur !== 'SAR' ? `Import Supplier (${cur} → SAR FX)` : 'Local Supplier (SAR + VAT)');
     if (isGit) {
       // A GIT is built from the supplier's approved POs: pick the supplier and
       // every pending line loads at once, with no quantity until you type one.
@@ -871,7 +881,7 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
       branch: branch || null,
       payment_terms: payment,
       currency: docCurrency,
-      fx_rate: isImport ? fxRate : 1,
+      fx_rate: docCurrency !== 'SAR' ? fxRate : 1,
       reference: reference || null,
       buyer: requestedBy || null,
       notes: remarks || null,
@@ -994,6 +1004,7 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
     setReference('');
     setRemarks('');
     setDocCurrency('SAR');
+    setDocImport(false);
     setFxRate(3.75);
     setSupplierId('');
     setSupplierAr(''); setVatNo(''); setPhone(''); setAddress('');
@@ -1069,6 +1080,7 @@ export function PurchasingPage({ companyId }: PurchasingPageProps) {
     if (data.warehouse) setGodown(data.warehouse);
     if (data.payment_terms) setPayment(data.payment_terms);
     setDocCurrency(data.currency || 'SAR');
+    setDocImport(Number(data.vat_total) === 0 && (data.currency || 'SAR') !== 'SAR');
     setFxRate(Number(data.fx_rate) > 0 ? Number(data.fx_rate) : 3.75);
     const storedLines: LineItem[] = Array.isArray(data.lines) ? data.lines : [];
     if (isGit) {

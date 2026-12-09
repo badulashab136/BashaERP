@@ -50,6 +50,7 @@ interface LedgerFull {
   iban: string;
   accountOwner: string;
   // Supplier-only (shown when the group is Sundry Creditors)
+  supplierType: string;
   country: string;
   incoterms: string;
   portOfLoading: string;
@@ -112,6 +113,7 @@ interface LedgerRow {
   default_purchase_ledger: string | null;
   default_cost_center: string | null;
   supplier_notes: string | null;
+  supplier_type: string | null;
 }
 
 interface AddressRow {
@@ -152,6 +154,7 @@ function rowToLedger(r: LedgerRow, addresses: LedgerAddress[]): LedgerFull {
     bankName: r.bank_name || '',
     iban: r.iban || '',
     accountOwner: r.account_owner || '',
+    supplierType: r.supplier_type || (r.currency && r.currency !== 'SAR' ? 'Import' : 'Local'),
     country: r.country || '',
     incoterms: r.incoterms || '',
     portOfLoading: r.port_of_loading || '',
@@ -218,6 +221,7 @@ function blankForm(code: string, defaultGroupId: string): LedgerFull {
     bankName: '',
     iban: '',
     accountOwner: '',
+    supplierType: 'Local',
     country: '',
     incoterms: '',
     portOfLoading: '',
@@ -476,6 +480,7 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
       // Supplier-only fields. Saved as null for anything that is not a
       // Sundry Creditor, so a ledger that changes group doesn't keep stale
       // trade data.
+      supplier_type: isSupplier ? form.supplierType : null,
       country: isSupplier ? form.country.trim() || null : null,
       incoterms: isSupplier ? form.incoterms || null : null,
       port_of_loading: isSupplier ? form.portOfLoading.trim() || null : null,
@@ -574,6 +579,23 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
   const selectedGroup = groupById.get(form.groupId);
   const isParty = selectedGroup?.nameEn === 'Sundry Debtors' || selectedGroup?.nameEn === 'Sundry Creditors';
   const isSupplier = selectedGroup?.nameEn === 'Sundry Creditors';
+  // Local vs Import is chosen explicitly, not inferred from currency: a GCC
+  // supplier can invoice in SAR and still be an import. A local supplier
+  // carries KSA VAT registration; an import supplier carries its own
+  // country's tax id instead.
+  const isImportSupplier = isSupplier && form.supplierType === 'Import';
+
+  // ZATCA rule BR-KSA-40: a KSA VAT registration number is exactly 15 digits
+  // and both the first and last digit are 3. A 10-digit number is a CR.
+  const vatError = (() => {
+    const v = form.vatNo.trim();
+    if (!v || isImportSupplier) return '';
+    if (!/^\d+$/.test(v)) return 'Digits only — no letters or spaces';
+    if (v.length === 10) return 'That looks like a CR number, not a VAT number';
+    if (v.length !== 15) return `Must be exactly 15 digits (currently ${v.length})`;
+    if (v[0] !== '3' || v[14] !== '3') return 'Must start and end with 3';
+    return '';
+  })();
 
   // The modal is tabbed. Which tabs exist depends on the group: a plain
   // ledger has only General, a customer gains the party tabs, and a supplier
@@ -794,6 +816,25 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
               <span className="bm-ar">التصنيف والحالة</span>
             </div>
             <div className="bm-sec-body">
+              {isSupplier && (
+                <div className="bm-f-grp" style={{ marginBottom: 10 }}>
+                  <label className="bm-f-lbl"><span>Supplier Type *</span><span className="bm-ar">نوع المورد</span></label>
+                  <select
+                    className="bm-u-sel"
+                    style={{ fontWeight: 700, color: form.supplierType === 'Import' ? '#b45309' : 'var(--bm-primary)' }}
+                    value={form.supplierType}
+                    onChange={(e) => setForm((f) => ({ ...f, supplierType: e.target.value }))}
+                  >
+                    <option value="Local">Local · KSA VAT registered</option>
+                    <option value="Import">Import · foreign supplier</option>
+                  </select>
+                  <span className="bm-f-hint">
+                    {form.supplierType === 'Import'
+                      ? 'Identity tab asks for country and foreign TIN; Trade & Shipping applies; import VAT is paid at customs.'
+                      : 'Identity tab asks for the 15-digit KSA VAT number, CR and national address.'}
+                  </span>
+                </div>
+              )}
               <div className="bm-f-grp" style={{ marginBottom: 10 }}>
                 <label className="bm-f-lbl"><span>Category / Segment</span><span className="bm-ar">التصنيف</span></label>
                 <input
@@ -817,7 +858,8 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
                   </div>
                   {isSupplier && form.currency !== 'SAR' && (
                     <div className="bm-cur-note">
-                      Not SAR, so every PO for this supplier becomes an import document — dual pricing, FX rate, no VAT.
+                      Not SAR, so every PO for this supplier shows dual pricing and an FX rate.
+                      {form.supplierType === 'Local' && ' This supplier is marked Local, so VAT still applies — check that is right.'}
                     </div>
                   )}
                 </div>
@@ -855,28 +897,70 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
       {activeTab === 'identity' && (
         <div className="bm-sec-box">
           <div className="bm-sec-head">
-            <span>Tax Registration &amp; Compliance</span>
+            <span>{isImportSupplier ? 'Foreign Tax Identity' : 'KSA Tax Registration'}</span>
             <span className="bm-ar">التسجيل الضريبي والامتثال</span>
           </div>
           <div className="bm-sec-body">
-            <div className="bm-f-grid-4" style={{ marginBottom: 8 }}>
-              <div className="bm-f-grp">
-                <label className="bm-f-lbl"><span>KSA VAT No. (15-Digit)</span><span className="bm-ar">الرقم الضريبي</span></label>
-                <input type="text" className="bm-u-in" maxLength={15} placeholder="3XXXXXXXXXXXXXX" style={{ fontWeight: 600 }} value={form.vatNo} onChange={(e) => setForm((f) => ({ ...f, vatNo: e.target.value }))} />
+            {isSupplier && (
+              <div className={`bm-type-banner${isImportSupplier ? ' bm-type-import' : ''}`}>
+                <strong>{isImportSupplier ? 'Import supplier' : 'Local (KSA) supplier'}</strong>
+                <span>
+                  {isImportSupplier
+                    ? 'Not KSA VAT-registered, so no 15-digit VAT number. Import VAT is paid to customs on the declaration.'
+                    : 'KSA VAT-registered. The 15-digit number is what your input VAT claim rests on.'}
+                </span>
+                <span className="bm-type-hint">Set by Supplier Type on the General tab</span>
               </div>
-              <div className="bm-f-grp">
-                <label className="bm-f-lbl"><span>CR Number (10-Digit)</span><span className="bm-ar">السجل التجاري</span></label>
-                <input type="text" className="bm-u-in" maxLength={10} placeholder="10-digit CR" value={form.crNo} onChange={(e) => setForm((f) => ({ ...f, crNo: e.target.value }))} />
+            )}
+
+            {isImportSupplier ? (
+              <div className="bm-f-grid-4" style={{ marginBottom: 8 }}>
+                <div className="bm-f-grp">
+                  <label className="bm-f-lbl"><span>Country *</span><span className="bm-ar">الدولة</span></label>
+                  <input type="text" className="bm-u-in" placeholder="e.g. Belgium" style={{ fontWeight: 600 }} value={form.country} onChange={(e) => setForm((f) => ({ ...f, country: e.target.value }))} />
+                </div>
+                <div className="bm-f-grp">
+                  <label className="bm-f-lbl"><span>Foreign Tax ID / TIN</span><span className="bm-ar">الرقم الضريبي الأجنبي</span></label>
+                  <input type="text" className="bm-u-in" placeholder="e.g. BE0123456789" style={{ fontWeight: 600 }} value={form.u700} onChange={(e) => setForm((f) => ({ ...f, u700: e.target.value }))} />
+                </div>
+                <div className="bm-f-grp">
+                  <label className="bm-f-lbl"><span>Company Reg. No.</span><span className="bm-ar">رقم التسجيل</span></label>
+                  <input type="text" className="bm-u-in" placeholder="Their own registry number" value={form.crNo} onChange={(e) => setForm((f) => ({ ...f, crNo: e.target.value }))} />
+                </div>
+                <div className="bm-f-grp">
+                  <label className="bm-f-lbl"><span>Registered Address</span><span className="bm-ar">العنوان المسجل</span></label>
+                  <input type="text" className="bm-u-in" placeholder="Street, city, country" value={form.beneficiaryAddress} onChange={(e) => setForm((f) => ({ ...f, beneficiaryAddress: e.target.value }))} />
+                </div>
               </div>
-              <div className="bm-f-grp">
-                <label className="bm-f-lbl"><span>700-Unified / Tax ID</span><span className="bm-ar">الرقم الموحد</span></label>
-                <input type="text" className="bm-u-in" placeholder="700... or Foreign Tax ID" value={form.u700} onChange={(e) => setForm((f) => ({ ...f, u700: e.target.value }))} />
+            ) : (
+              <div className="bm-f-grid-4" style={{ marginBottom: 8 }}>
+                <div className="bm-f-grp">
+                  <label className="bm-f-lbl"><span>KSA VAT No. (15-Digit)</span><span className="bm-ar">الرقم الضريبي</span></label>
+                  <input
+                    type="text"
+                    className={`bm-u-in${vatError ? ' bm-in-error' : ''}`}
+                    maxLength={15}
+                    placeholder="3XXXXXXXXXXXXX3"
+                    style={{ fontWeight: 600 }}
+                    value={form.vatNo}
+                    onChange={(e) => setForm((f) => ({ ...f, vatNo: e.target.value }))}
+                  />
+                  {vatError && <span className="bm-f-err">{vatError}</span>}
+                </div>
+                <div className="bm-f-grp">
+                  <label className="bm-f-lbl"><span>CR Number (10-Digit)</span><span className="bm-ar">السجل التجاري</span></label>
+                  <input type="text" className="bm-u-in" maxLength={10} placeholder="10-digit CR" value={form.crNo} onChange={(e) => setForm((f) => ({ ...f, crNo: e.target.value }))} />
+                </div>
+                <div className="bm-f-grp">
+                  <label className="bm-f-lbl"><span>700-Unified / Tax ID</span><span className="bm-ar">الرقم الموحد</span></label>
+                  <input type="text" className="bm-u-in" placeholder="700..." value={form.u700} onChange={(e) => setForm((f) => ({ ...f, u700: e.target.value }))} />
+                </div>
+                <div className="bm-f-grp">
+                  <label className="bm-f-lbl"><span>SPL Short Address</span><span className="bm-ar">العنوان المختصر</span></label>
+                  <input type="text" className="bm-u-in" maxLength={8} placeholder="e.g. YNBM2210" value={form.spl} onChange={(e) => setForm((f) => ({ ...f, spl: e.target.value.toUpperCase() }))} />
+                </div>
               </div>
-              <div className="bm-f-grp">
-                <label className="bm-f-lbl"><span>SPL Short Address</span><span className="bm-ar">العنوان المختصر</span></label>
-                <input type="text" className="bm-u-in" maxLength={8} placeholder="e.g. YNBM2210" value={form.spl} onChange={(e) => setForm((f) => ({ ...f, spl: e.target.value.toUpperCase() }))} />
-              </div>
-            </div>
+            )}
 
             {isSupplier && (
               <div className="bm-f-grid-4">
@@ -983,10 +1067,6 @@ function LedgerMasterTab({ companyId }: LedgerMasterTabProps) {
             </div>
             <div className="bm-sec-body">
               <div className="bm-f-grid-4">
-                <div className="bm-f-grp">
-                  <label className="bm-f-lbl"><span>Country</span><span className="bm-ar">الدولة</span></label>
-                  <input type="text" className="bm-u-in" placeholder="e.g. Belgium" value={form.country} onChange={(e) => setForm((f) => ({ ...f, country: e.target.value }))} />
-                </div>
                 <div className="bm-f-grp">
                   <label className="bm-f-lbl"><span>Incoterms</span><span className="bm-ar">شروط التسليم</span></label>
                   <select className="bm-u-sel" value={form.incoterms} onChange={(e) => setForm((f) => ({ ...f, incoterms: e.target.value }))}>

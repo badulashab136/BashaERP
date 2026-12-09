@@ -539,3 +539,26 @@
 }
 .bm-cur-sel { font-weight: 700; color: #b45309; }
 .bm-cur-note { font-size: 9.5px; color: #a16207; line-height: 1.45; margin-top: 5px; }
+
+/* Local vs Import banner on the ledger Identity tab */
+.bm-type-banner {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 7px 10px;
+    margin-bottom: 10px;
+    border-radius: 6px;
+    background: var(--bm-primary-light);
+    border: 1px solid var(--bm-primary-border);
+    font-size: 10.5px;
+    color: #334155;
+}
+.bm-type-banner strong { color: var(--bm-primary); font-size: 11px; }
+.bm-type-import { background: #fffbeb; border-color: #fde68a; }
+.bm-type-import strong { color: #b45309; }
+.bm-type-hint { margin-left: auto; color: var(--bm-muted); font-size: 9.5px; font-style: italic; }
+
+.bm-in-error { border-bottom-color: var(--bm-danger) !important; }
+.bm-f-err { display: block; margin-top: 3px; font-size: 9.5px; color: var(--bm-danger); }
+.bm-f-hint { display: block; margin-top: 4px; font-size: 9.5px; color: var(--bm-muted); line-height: 1.45; }
